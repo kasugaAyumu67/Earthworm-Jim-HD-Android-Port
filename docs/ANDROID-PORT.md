@@ -31,9 +31,13 @@ de escritorio en el SDK (SDL3 UI, etc.), aparecerán en la siguiente ejecución.
 Fallos en `crash_posix.cpp` (`backtrace`, bionic lo tiene desde API 33) y en
 `fiber_posix.cpp` (`getcontext`/`makecontext`/`swapcontext`, sin ucontext en bionic).
 - API subido a 33 en el workflow (corrige `backtrace`).
-- `fiber_posix.cpp` pendiente: hay que decidir si el fallback Android usa hilos o se
-  excluye y se implementa aparte. Probablemente se haga con un parche en
-  `patches/` aplicado con `git apply`, para que quede versionado y no sea un `sed`.
+- `fiber_posix.cpp`: resuelto con `patches/rexglue-0.12-android-fibers.patch`. En Android
+  cada fiber es un hilo pthread que solo corre mientras tiene el turno (SwitchTo lo pasa).
+  Verificado: el parche aplica con `git apply --check` sobre el tag v0.12.0; NO compilado.
+  Riesgo conocido: el TLS (`thread_local`) es por hilo y no por fiber. El SDK usa
+  `thread_local` en `kernel_thread.cpp` y `shim/threading.cpp`; hay que revisar si algo
+  depende de que el TLS sobreviva a un cambio de fiber. Los fibers no destruidos se filtran
+  a propósito (su hilo sigue bloqueado).
 
 ## Cachés
 - SDK de ReXGlue para Android: `actions/cache` con clave por versión de ReXGlue, NDK,

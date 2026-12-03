@@ -1,0 +1,147 @@
+diff -ruN rex12/include/rex/platform/thread.h rex12p/include/rex/platform/thread.h
+--- a/include/rex/platform/thread.h	2026-12-03 17:49:58.100187490 +0000
++++ b/include/rex/platform/thread.h	2026-12-03 18:12:09.432432031 +0000
+@@ -294,7 +294,11 @@
+ #if REX_PLATFORM_MAC && !defined(_XOPEN_SOURCE)
+ #define _XOPEN_SOURCE 700
+ #endif
++#if !REX_PLATFORM_ANDROID
+ #include <ucontext.h>
++#else
++#include <pthread.h>
++#endif
+ #include <cstdint>
+ #include <vector>
+ #endif
+@@ -337,6 +341,21 @@
+ #if REX_PLATFORM_WIN32
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
++#elif REX_PLATFORM_ANDROID
++  // Bionic has no ucontext. A fiber is an OS thread that runs only while it holds running_.
++  pthread_t thread_{};
++  pthread_mutex_t mutex_{};
++  pthread_cond_t cond_{};
++  bool running_ = false;
++  bool started_ = false;
++  size_t stack_size_ = 0;
++  std::vector<u8> stack_;
++  void (*entry_)(void*) = nullptr;
++  void* arg_ = nullptr;
++  bool is_thread_fiber_ = false;
++
++  void WaitForTurn();
++  static void* ThreadMain(void* self);
+ #elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+   ucontext_t context_{};
+   std::vector<u8> stack_;
+--- a/src/base/fiber_posix.cpp	2026-12-03 17:49:58.104609359 +0000
++++ b/src/base/fiber_posix.cpp	2026-12-03 18:12:09.432824627 +0000
+@@ -4,7 +4,106 @@
+ #endif
+ 
+ #include <rex/platform.h>
+-#if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
++#if REX_PLATFORM_ANDROID
++
++// Android fibers: bionic has no ucontext, so each fiber is a pthread that runs only while it holds
++// running_ (a baton passed by SwitchTo). Thread-local state is per OS thread, not per fiber: see
++// docs/ANDROID-PORT.md before relying on TLS across a switch.
++#include <rex/platform/thread.h>
++
++#include <cassert>
++#include <memory>
++
++namespace rex::platform {
++
++namespace {
++thread_local Fiber* g_current_fiber = nullptr;
++
++std::unique_ptr<Fiber> MakeFiber() {
++  auto f = std::make_unique<Fiber>();
++  pthread_mutex_init(&f->mutex_, nullptr);
++  pthread_cond_init(&f->cond_, nullptr);
++  return f;
++}
++}  // namespace
++
++Fiber* Fiber::GetCurrent() {
++  return g_current_fiber;
++}
++
++Fiber* Fiber::ConvertCurrentThread() {
++  auto f = MakeFiber();
++  f->is_thread_fiber_ = true;
++  f->started_ = true;
++  f->thread_ = pthread_self();
++  f->running_ = true;
++  g_current_fiber = f.get();
++  return f.release();
++}
++
++Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
++  auto f = MakeFiber();
++  f->entry_ = entry;
++  f->arg_ = arg;
++  f->stack_size_ = stack_size;
++  return f.release();
++}
++
++void Fiber::WaitForTurn() {
++  pthread_mutex_lock(&mutex_);
++  while (!running_) {
++    pthread_cond_wait(&cond_, &mutex_);
++  }
++  pthread_mutex_unlock(&mutex_);
++}
++
++void* Fiber::ThreadMain(void* self) {
++  Fiber* f = static_cast<Fiber*>(self);
++  g_current_fiber = f;
++  f->WaitForTurn();
++  f->entry_(f->arg_);
++  // The kernel never returns from a guest fiber's entry; if it does, the thread just stops.
++  assert(false && "fiber entry returned");
++  return nullptr;
++}
++
++void Fiber::SwitchTo(Fiber* target) {
++  Fiber* from = g_current_fiber;
++  if (!target->started_) {
++    pthread_attr_t attr;
++    pthread_attr_init(&attr);
++    pthread_attr_setstacksize(&attr, target->stack_size_);
++    target->started_ = true;
++    pthread_create(&target->thread_, &attr, &Fiber::ThreadMain, target);
++    pthread_attr_destroy(&attr);
++  }
++  pthread_mutex_lock(&from->mutex_);
++  from->running_ = false;
++  pthread_mutex_unlock(&from->mutex_);
++  pthread_mutex_lock(&target->mutex_);
++  target->running_ = true;
++  pthread_cond_broadcast(&target->cond_);
++  pthread_mutex_unlock(&target->mutex_);
++  from->WaitForTurn();
++}
++
++void Fiber::Destroy() {
++  if (is_thread_fiber_) {
++    if (g_current_fiber == this) {
++      g_current_fiber = nullptr;
++    }
++    delete this;
++    return;
++  }
++  // A created fiber's thread may still be parked in WaitForTurn: its mutex and condition variable
++  // must outlive it, so the object is leaked rather than destroyed. Fibers are created per guest
++  // thread, so this is bounded by the number of guest threads created.
++  assert(this != g_current_fiber && "Destroy called on the currently running fiber");
++}
++
++}  // namespace rex::platform
++
++#elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+ 
+ #include <rex/platform/thread.h>
+ 

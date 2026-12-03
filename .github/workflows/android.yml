@@ -61,6 +61,16 @@ jobs:
           path: sdk-android
           key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
 
+      - name: Apply Android patches to the SDK
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # patches/*.patch are made against the v0.12.0 tag. Bionic has no ucontext, so Android
+        # fibers are pthreads (see the patch header and docs/ANDROID-PORT.md).
+        run: |
+          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
+            git -C rexglue-sdk apply --check "$p"
+            git -C rexglue-sdk apply "$p"
+          done
+
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
         # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
