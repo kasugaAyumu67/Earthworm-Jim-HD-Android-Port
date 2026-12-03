@@ -1,0 +1,113 @@
+# Builds the Android APK. Read docs/ANDROID.md first: the native runtime for
+# Android is not finished, so this workflow is a skeleton that has not been run.
+#
+# Needs these repository secrets (none of the game files are stored in git):
+#   EWJ_PACKAGE_URL        URL of your own Xbox LIVE package (private location, e.g. a private release asset)
+#   EWJ_PACKAGE_TOKEN      token for that URL, if it needs one
+#   REXGLUE_ANDROID_RUNTIME_URL  zip with the ReXGlue runtime built for arm64-v8a Android (see docs/ANDROID.md)
+#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign the APK
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["android-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      REXGLUE_VERSION: "0.10.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Install build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
+
+      - name: Download ReXGlue SDK (host tools for codegen)
+        run: |
+          wget -q -O /tmp/rexglue-linux.zip \
+            "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
+          mkdir -p tools/rexglue && unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
+          chmod +x $(find tools/rexglue -name rexglue -type f)
+
+      - name: Add ReXGlue Android runtime
+        env:
+          RUNTIME_URL: ${{ secrets.REXGLUE_ANDROID_RUNTIME_URL }}
+        run: |
+          test -n "$RUNTIME_URL" || { echo "Falta el secreto REXGLUE_ANDROID_RUNTIME_URL"; exit 1; }
+          curl -fL -o /tmp/rexglue-android.zip "$RUNTIME_URL"
+          unzip -q -o /tmp/rexglue-android.zip -d tools/rexglue-android
+
+      - name: Get your game package
+        env:
+          PACKAGE_URL: ${{ secrets.EWJ_PACKAGE_URL }}
+          PACKAGE_TOKEN: ${{ secrets.EWJ_PACKAGE_TOKEN }}
+        run: |
+          test -n "$PACKAGE_URL" || { echo "Falta el secreto EWJ_PACKAGE_URL"; exit 1; }
+          curl -fL -H "Authorization: Bearer $PACKAGE_TOKEN" -o /tmp/package.bin "$PACKAGE_URL"
+
+      - name: Extract package and translate the game (codegen)
+        shell: pwsh
+        run: |
+          ./tools/extract_stfs.ps1 -Package /tmp/package.bin -OutDir game
+          New-Item -ItemType Directory -Force ewj/assets | Out-Null
+          Copy-Item game/default.xex ewj/assets/
+          $rexglue = (Get-ChildItem tools/rexglue -Recurse -Filter rexglue -File | Select-Object -First 1).FullName
+          Push-Location ewj
+          & $rexglue codegen earthworm_jim_hd_manifest.toml
+          if ($LASTEXITCODE -ne 0) { throw "codegen failed ($LASTEXITCODE)" }
+          cmake -DGENERATED="$PWD/generated/default" -P ../tools/patch_setjmp.cmake
+          Pop-Location
+
+      - name: Build native library (arm64-v8a)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          cmake -S ewj -B build/android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+            -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/android
+          JNI=android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$JNI"
+          cp build/android/libearthworm_jim_hd.so "$JNI"/
+          find build/android tools/rexglue-android -name 'lib*.so' ! -name 'libearthworm_jim_hd.so' -exec cp {} "$JNI"/ \;
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
+
+      - name: Build APK
+        env:
+          EWJ_KEYSTORE_B64: ${{ secrets.EWJ_KEYSTORE_B64 }}
+          EWJ_KEYSTORE_PASSWORD: ${{ secrets.EWJ_KEYSTORE_PASSWORD }}
+          EWJ_KEY_ALIAS: ${{ secrets.EWJ_KEY_ALIAS }}
+          EWJ_KEY_PASSWORD: ${{ secrets.EWJ_KEY_PASSWORD }}
+        run: |
+          if [ -n "$EWJ_KEYSTORE_B64" ]; then
+            echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+          fi
+          gradle -p android assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EarthwormJimHD-android-arm64
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
