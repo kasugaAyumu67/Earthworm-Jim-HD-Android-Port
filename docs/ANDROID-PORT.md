@@ -20,3 +20,9 @@ El job `sdk-android` falló en el configure: "ReXGlue requires Clang 20 or newer
 (CMakeLists.txt:116 del SDK). NDK r27c trae Clang 18. Se sube a r29 en el workflow.
 Pendiente de verificar en la próxima ejecución que el NDK r29 trae Clang 20+.
 Los avisos "CMake Deprecation Warning" del toolchain de NDK son inofensivos.
+
+## Log de la segunda ejecución
+Clang 21 pasa la comprobación con NDK r29. Siguiente fallo: `src/gpu/CMakeLists.txt:21`
+exige `x11-xcb` y `wayland-client` en toda plataforma que no sea Windows ni Apple.
+Se parchea en el workflow (`sed`) para excluir `ANDROID`. Si quedan más dependencias
+de escritorio en el SDK (SDL3 UI, etc.), aparecerán en la siguiente ejecución.
