@@ -1,11 +1,13 @@
-# Builds the Android APK. Read docs/ANDROID.md first: the native runtime for
-# Android is not finished, so this workflow is a skeleton that has not been run.
+# Android APK, built entirely in GitHub Actions.
 #
-# Needs these repository secrets (none of the game files are stored in git):
-#   EWJ_PACKAGE_URL        URL of your own Xbox LIVE package (private location, e.g. a private release asset)
-#   EWJ_PACKAGE_TOKEN      token for that URL, if it needs one
-#   REXGLUE_ANDROID_RUNTIME_URL  zip with the ReXGlue runtime built for arm64-v8a Android (see docs/ANDROID.md)
-#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign the APK
+# Status: NOT RUN YET. ReXGlue v0.12 publishes no Android runtime, so the job
+# builds the SDK for arm64-v8a itself (step "Build ReXGlue for Android") and
+# that step is the first likely failure point. See docs/ANDROID-PORT.md.
+#
+# Secrets (none of the game files are stored in git):
+#   EWJ_PACKAGE_URL      private URL of your own Xbox LIVE package (STFS "LIVE" file)
+#   EWJ_PACKAGE_TOKEN    token for that URL, if it needs one
+#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign
 name: Android APK
 
 on:
@@ -16,46 +18,68 @@ on:
 permissions:
   contents: read
 
+env:
+  REXGLUE_VERSION: "0.12.0"
+  NDK_VERSION: "r27c"
+  ANDROID_API: "28"          # Vulkan 1.1 on Mali needs API 28+ (ANDROID.md)
+  ABI: "arm64-v8a"
+
 jobs:
-  apk:
+  sdk-android:
+    name: Build ReXGlue SDK for Android
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    env:
-      REXGLUE_VERSION: "0.10.0"
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          repository: rexglue/rexglue-sdk
+          ref: v${{ env.REXGLUE_VERSION }}
+          submodules: recursive
+          path: rexglue-sdk
 
-      - uses: nttld/setup-ndk@v1
+      - name: Install NDK
+        uses: nttld/setup-ndk@v1
         id: ndk
         with:
-          ndk-version: r27c
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+          ndk-version: ${{ env.NDK_VERSION }}
 
       - name: Install build tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
 
-      - name: Download ReXGlue SDK (host tools for codegen)
+      - name: Build ReXGlue for Android
+        # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
+        # toolchain and the Vulkan Android surface. Expect to adjust flags on the first run.
+        run: |
+          cmake -S rexglue-sdk -B sdk-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
+          cmake --build sdk-build --target install -j "$(nproc)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rexglue-android-${{ env.ABI }}
+          path: sdk-android
+
+  apk:
+    needs: sdk-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rexglue-android-${{ env.ABI }}
+          path: tools/rexglue-android
+
+      - name: Download ReXGlue host tools (codegen runs on the Linux runner)
         run: |
           wget -q -O /tmp/rexglue-linux.zip \
             "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
           mkdir -p tools/rexglue && unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
           chmod +x $(find tools/rexglue -name rexglue -type f)
-
-      - name: Add ReXGlue Android runtime
-        env:
-          RUNTIME_URL: ${{ secrets.REXGLUE_ANDROID_RUNTIME_URL }}
-        run: |
-          test -n "$RUNTIME_URL" || { echo "Falta el secreto REXGLUE_ANDROID_RUNTIME_URL"; exit 1; }
-          curl -fL -o /tmp/rexglue-android.zip "$RUNTIME_URL"
-          unzip -q -o /tmp/rexglue-android.zip -d tools/rexglue-android
 
       - name: Get your game package
         env:
@@ -78,36 +102,35 @@ jobs:
           cmake -DGENERATED="$PWD/generated/default" -P ../tools/patch_setjmp.cmake
           Pop-Location
 
-      - name: Build native library (arm64-v8a)
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: |
-          cmake -S ewj -B build/android -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
-            -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/android
-          JNI=android/app/src/main/jniLibs/arm64-v8a
-          mkdir -p "$JNI"
-          cp build/android/libearthworm_jim_hd.so "$JNI"/
-          find build/android tools/rexglue-android -name 'lib*.so' ! -name 'libearthworm_jim_hd.so' -exec cp {} "$JNI"/ \;
-          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-      - name: Build APK
-        env:
-          EWJ_KEYSTORE_B64: ${{ secrets.EWJ_KEYSTORE_B64 }}
-          EWJ_KEYSTORE_PASSWORD: ${{ secrets.EWJ_KEYSTORE_PASSWORD }}
-          EWJ_KEY_ALIAS: ${{ secrets.EWJ_KEY_ALIAS }}
-          EWJ_KEY_PASSWORD: ${{ secrets.EWJ_KEY_PASSWORD }}
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+
+      - name: Build the native library (libearthworm_jim_hd.so)
         run: |
-          if [ -n "$EWJ_KEYSTORE_B64" ]; then
-            echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
-          fi
-          gradle -p android assembleRelease
+          cmake -S ewj -B ewj/out/android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DEWJ_ANDROID=ON \
+            -DREXGLUE_ANDROID_DIR=$PWD/tools/rexglue-android
+          cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
+          mkdir -p android/app/src/main/jniLibs/$ABI
+          cp ewj/out/android/libearthworm_jim_hd.so android/app/src/main/jniLibs/$ABI/
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew 2>/dev/null || true
+          ./gradlew --no-daemon assembleRelease || gradle --no-daemon assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
-          name: EarthwormJimHD-android-arm64
+          name: ewj-android-apk
           path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error

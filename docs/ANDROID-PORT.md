@@ -8,3 +8,9 @@ Estado:
 - Pendiente: CMake para ANDROID (toolchain NDK r27c, ABI arm64-v8a, sin launcher),
   superficie ANativeWindow desde la Surface de Java, sustituir rutas Win32 por rutas de la app.
 - No compilado todavía.
+
+## Workflow (.github/workflows/android.yml)
+Compila todo en GitHub Actions: SDK ReXGlue para arm64 con NDK r27c, codegen del juego
+en el runner Linux, la biblioteca nativa (`EWJ_ANDROID=ON`) y el APK. No corrido aún.
+Puntos de fallo esperados: el SDK no tiene preset Android (ajustar flags de CMake),
+y el CMake del juego todavía no tiene la rama Android (lib SHARED + `EWJ_ANDROID`).
