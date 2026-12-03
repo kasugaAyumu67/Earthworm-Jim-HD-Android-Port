@@ -30,12 +30,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # This repo (patches are read from sdk-overrides/ at the workspace root).
+      - uses: actions/checkout@v4
+
+      # The SDK goes in a subfolder; clean: false keeps this repo's files in place.
       - uses: actions/checkout@v4
         with:
           repository: rexglue/rexglue-sdk
           ref: v${{ env.REXGLUE_VERSION }}
           submodules: recursive
           path: rexglue-sdk
+          clean: false
 
       - name: Install NDK
         uses: nttld/setup-ndk@v1
