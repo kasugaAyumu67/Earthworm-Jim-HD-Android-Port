@@ -26,10 +26,6 @@
 # Analysis tool build output
 /tools/dump_image/build/
 
-# Android build outputs and local signing material
-android/.gradle/
-android/app/build/
-android/app/src/main/jniLibs/
-android/*.jks
-android/local.properties
-build/android/
+# v2: launcher build output
+/launcher/build/
+/launcher/build-*/

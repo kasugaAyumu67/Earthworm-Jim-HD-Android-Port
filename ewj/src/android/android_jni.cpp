@@ -5,6 +5,7 @@
 #include <jni.h>
 
 #include "android_pad.h"
+#include "mali_probe.h"
 
 extern "C" {
 
@@ -18,6 +19,8 @@ Java_com_ewj_hd_NativeBridge_setPad(JNIEnv*, jclass, jint buttons, jint lt, jint
 // and the game folder. See docs/ANDROID.md, section "Pendiente".
 JNIEXPORT jboolean JNICALL
 Java_com_ewj_hd_NativeBridge_start(JNIEnv*, jclass, jobject /*surface*/, jstring /*game_dir*/) {
+  // Log the GPU capabilities first; the runtime itself is still pending.
+  ewj::android::RunMaliProbe();
   __android_log_write(ANDROID_LOG_WARN, "EWJ", "runtime entry not implemented yet (docs/ANDROID.md)");
   return JNI_FALSE;
 }
