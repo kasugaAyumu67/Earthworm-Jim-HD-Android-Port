@@ -21,7 +21,7 @@ permissions:
 env:
   REXGLUE_VERSION: "0.12.0"
   NDK_VERSION: "r29"   # NDK r27c ships Clang 18; ReXGlue v0.12 needs Clang 20+ (CMakeLists.txt:116)
-  ANDROID_API: "28"          # Vulkan 1.1 on Mali needs API 28+ (ANDROID.md)
+  ANDROID_API: "33"          # bionic has backtrace() from API 33 (crash_posix.cpp); Mali Vulkan 1.1+ devices are API 28+
   ABI: "arm64-v8a"
 
 jobs:
@@ -54,7 +54,15 @@ jobs:
             rexglue-sdk/src/gpu/CMakeLists.txt
           grep -n "NOT ANDROID" rexglue-sdk/src/gpu/CMakeLists.txt
 
+      - name: Cache ReXGlue for Android
+        id: sdkcache
+        uses: actions/cache@v4
+        with:
+          path: sdk-android
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
+
       - name: Build ReXGlue for Android
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
         # toolchain and the Vulkan Android surface. Expect to adjust flags on the first run.
         run: |
@@ -65,11 +73,6 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rexglue-android-${{ env.ABI }}
-          path: sdk-android
-
   apk:
     needs: sdk-android
     runs-on: ubuntu-24.04
@@ -77,10 +80,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
+      - name: Restore ReXGlue for Android
+        id: sdkcache
+        uses: actions/cache/restore@v4
         with:
-          name: rexglue-android-${{ env.ABI }}
           path: tools/rexglue-android
+          fail-on-cache-miss: true
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
 
       - name: Download ReXGlue host tools (codegen runs on the Linux runner)
         run: |
@@ -97,7 +103,23 @@ jobs:
           test -n "$PACKAGE_URL" || { echo "Falta el secreto EWJ_PACKAGE_URL"; exit 1; }
           curl -fL -H "Authorization: Bearer $PACKAGE_TOKEN" -o /tmp/package.bin "$PACKAGE_URL"
 
+      - name: Hash the package
+        id: pkg
+        run: echo "sha=$(sha256sum /tmp/package.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the recompiled game (codegen output)
+        id: gencache
+        uses: actions/cache@v4
+        with:
+          # ewj/generated and ewj/assets are the codegen output for this package. The key covers the package,
+          # the ReXGlue version and every file that changes what codegen produces.
+          path: |
+            ewj/generated
+            ewj/assets/default.xex
+          key: codegen-${{ steps.pkg.outputs.sha }}-rexglue-${{ env.REXGLUE_VERSION }}-${{ hashFiles('ewj/earthworm_jim_hd_manifest.toml', 'ewj/overrides.toml', 'tools/patch_setjmp.cmake', 'tools/extract_stfs.ps1') }}
+
       - name: Extract package and translate the game (codegen)
+        if: steps.gencache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           ./tools/extract_stfs.ps1 -Package /tmp/package.bin -OutDir game

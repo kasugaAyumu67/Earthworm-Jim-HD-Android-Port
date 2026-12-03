@@ -26,3 +26,19 @@ Clang 21 pasa la comprobación con NDK r29. Siguiente fallo: `src/gpu/CMakeLists
 exige `x11-xcb` y `wayland-client` en toda plataforma que no sea Windows ni Apple.
 Se parchea en el workflow (`sed`) para excluir `ANDROID`. Si quedan más dependencias
 de escritorio en el SDK (SDL3 UI, etc.), aparecerán en la siguiente ejecución.
+
+## Log de la tercera ejecución
+Fallos en `crash_posix.cpp` (`backtrace`, bionic lo tiene desde API 33) y en
+`fiber_posix.cpp` (`getcontext`/`makecontext`/`swapcontext`, sin ucontext en bionic).
+- API subido a 33 en el workflow (corrige `backtrace`).
+- `fiber_posix.cpp` pendiente: hay que decidir si el fallback Android usa hilos o se
+  excluye y se implementa aparte. Probablemente se haga con un parche en
+  `patches/` aplicado con `git apply`, para que quede versionado y no sea un `sed`.
+
+## Cachés
+- SDK de ReXGlue para Android: `actions/cache` con clave por versión de ReXGlue, NDK,
+  API y hash del workflow. Solo se compila en un fallo de caché.
+- Codegen del juego: clave por SHA-256 del paquete, versión de ReXGlue y hash de los
+  archivos que cambian el codegen. Si el paquete no cambia, no se repite el extract ni el codegen.
+- Pendiente: ccache para la compilación nativa del juego, y el caché de Gradle ya lo
+  cubre `gradle/actions/setup-gradle`.
