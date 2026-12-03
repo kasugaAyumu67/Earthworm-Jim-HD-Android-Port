@@ -61,15 +61,13 @@ jobs:
           path: sdk-android
           key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
 
-      - name: Apply Android patches to the SDK
+      - name: Overlay Android files onto the SDK
         if: steps.sdkcache.outputs.cache-hit != 'true'
-        # patches/*.patch are made against the v0.12.0 tag. Bionic has no ucontext, so Android
-        # fibers are pthreads (see the patch header and docs/ANDROID-PORT.md).
+        # sdk-overrides/ holds complete copies of the SDK files changed for Android (made against the
+        # v0.12.0 tag). Copied over the checkout, so no diff has to apply cleanly.
         run: |
-          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
-            git -C rexglue-sdk apply --check "$p"
-            git -C rexglue-sdk apply "$p"
-          done
+          test -d "$GITHUB_WORKSPACE/sdk-overrides" || { echo "Falta la carpeta sdk-overrides/ en la raíz del repo"; exit 1; }
+          cp -rv "$GITHUB_WORKSPACE/sdk-overrides/." rexglue-sdk/
 
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
