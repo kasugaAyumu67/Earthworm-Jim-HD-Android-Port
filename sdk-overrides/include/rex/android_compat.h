@@ -5,8 +5,8 @@
 //
 // 1. rex::GetAndroidAPILevel is used by memory_posix.cpp but is not declared by v0.12.0 for
 //    Android. Bionic provides android_get_device_api_level (API 29+; the build uses API 33).
-// 2. memory_posix.cpp has parameters that are unused on Android (path, access). With -Werror
-//    that is an error, so the warning is disabled for the translation unit.
+// 2. Unused code on Android (memory_posix.cpp: parameters `path` and `access`, the helper
+//    BuildSHMName). With -Werror that is an error, so these unused-* warnings are disabled.
 #pragma once
 
 #if defined(__ANDROID__)
@@ -14,7 +14,13 @@
 #include <android/api-level.h>
 
 #if defined(__clang__)
+// Unused code is normal here: the desktop branches of the SDK (X11, shared memory names, Win32 helpers)
+// are compiled out on Android, and their helpers stay unused. These warnings are errors under -Werror.
 #pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wunused-variable"
+#pragma clang diagnostic ignored "-Wunused-const-variable"
+#pragma clang diagnostic ignored "-Wunused-private-field"
 #endif
 
 namespace rex {

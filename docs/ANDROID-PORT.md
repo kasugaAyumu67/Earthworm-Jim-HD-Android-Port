@@ -137,3 +137,11 @@ En su lugar, `sdk-overrides/include/rex/android_compat.h` se fuerza con `-includ
 `-Wunused-parameter` en esa unidad de traducción. El juego no usa esta cabecera.
 Si aparecen más símbolos ausentes, añadirlos a este mismo archivo; si aparecen errores que una cabecera no
 puede resolver, hará falta una copia exacta del archivo de v0.12 para hacer un parche de verdad.
+
+## Log de la sexta ejecución (SDK, memory_posix.cpp)
+
+Con `android_compat.h`, `memory_posix.cpp` pasa en parte: el error de `GetAndroidAPILevel` y los parámetros
+no usados ya no aparecen. Queda `BuildSHMName` (función estática solo usada en la rama de escritorio).
+La cabecera desactiva también `-Wunused-function`, `-Wunused-variable`, `-Wunused-const-variable` y
+`-Wunused-private-field` para las unidades de traducción del SDK en Android: son avisos de código muerto
+por ramas de otras plataformas, no fallos. Sigue siendo solo para el build de Android.
