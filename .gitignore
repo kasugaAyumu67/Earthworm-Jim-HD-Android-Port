@@ -29,3 +29,9 @@
 # v2: launcher build output
 /launcher/build/
 /launcher/build-*/
+
+# --- Android SDK build (CI caches; local runs) ---
+/sdk-android/
+/sdk-build/
+/android-stubs/
+/.ccache/

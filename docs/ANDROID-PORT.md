@@ -40,12 +40,14 @@ Fallos en `crash_posix.cpp` (`backtrace`, bionic lo tiene desde API 33) y en
   a propósito (su hilo sigue bloqueado).
 
 ## Cachés
-- SDK de ReXGlue para Android: `actions/cache` con clave por versión de ReXGlue, NDK,
-  API y hash del workflow. Solo se compila en un fallo de caché.
-- Codegen del juego: clave por SHA-256 del paquete, versión de ReXGlue y hash de los
-  archivos que cambian el codegen. Si el paquete no cambia, no se repite el extract ni el codegen.
-- Pendiente: ccache para la compilación nativa del juego, y el caché de Gradle ya lo
-  cubre `gradle/actions/setup-gradle`.
+- SDK de ReXGlue para Android (`sdk-android/`, con el Java de SDL): `actions/cache` con clave por versión de
+  ReXGlue, NDK, API, STL, `SDK_CACHE_REV` (manual) y hash de `sdk-overrides/**` y `tools/android/**`.
+  **Editar el workflow ya no invalida esta clave.** Solo se guarda si el job tiene éxito.
+- ccache (`.ccache/`): objetos de C/C++ compilados entre ejecuciones, clave por id de ejecución y
+  prefijo de restauración. Se guarda aunque el job falle, así que una ejecución fallida ya no tira el trabajo.
+- Codegen del juego: clave por SHA-1 del `default.xex`, versión de ReXGlue y hash de los archivos que cambian
+  el codegen. Si el paquete no cambia, no se repite el extract ni el codegen.
+- Pendiente: ccache para la compilación nativa del juego (`ewj/out/android`), que todavía se hace entera en cada ejecución.
 
 ## Iteración 3: arranque con SDL y CMake Android (no compilado)
 
@@ -71,8 +73,7 @@ Cambios en esta iteración, basados en el port de NFSMW Android Evolved (`docs/p
   - SDK y juego usan el mismo STL (`c++_shared`) y se copia `libc++_shared.so`;
   - el `sed` sobre el CMake del SDK falla si su patrón no aparece (antes pasaba en silencio);
   - se usa `gradle` con `setup-gradle` en lugar de un `gradlew` que el repo no tiene.
-- **Caché**: la clave del SDK incluye `sdk-overrides/**` y `patches/**`. Cambiar el workflow vuelve
-  a compilar el SDK (una hora aproximada).
+- **Caché**: ver «Cachés» más abajo. (Antes la clave incluía el propio workflow y cada cambio recompilaba el SDK.)
 
 ### Qué se ha comprobado y qué no
 
@@ -198,3 +199,24 @@ librería del sistema, se añade con el mismo mecanismo.
 archivo no tiene el bit de ejecución. Los pasos del workflow lo llaman ahora con `bash ...`, así que no depende
 del modo del archivo. Para que quede bien en git, también puede marcarse ejecutable:
 `git update-index --chmod=+x tools/android/make_link_stubs.sh`.
+
+## Log de la duodécima ejecución (SDK, paso «Export SDL3 Java sources»)
+
+Compila y se instala el SDK (1045 objetos, `Installing:` completo). Falla el último paso, que copia el Java de SDL:
+`realpath "$f/../../../.."` con `$f` un **archivo** (`SDLActivity.java/../../../..`) da «Not a directory», la
+variable queda vacía y `cp -r "/."` intenta copiar todo el sistema de archivos del runner. El job falla y, como
+`actions/cache` solo guarda al terminar con éxito, el SDK **no quedó en caché**: la siguiente ejecución lo compiló otra vez.
+
+Corrección: la raíz Java es `dirname "$f"/../../..` (tres niveles sobre la carpeta de `SDLActivity.java`), con
+comprobación de que contiene `org/libsdl/app/SDLActivity.java`.
+
+Además se corrige lo que hacía recompilar el SDK en cada ejecución:
+- La clave del caché incluía `.github/workflows/android.yml`: cualquier cambio en el workflow la invalidaba.
+  Ahora la clave usa `SDK_CACHE_REV` (a mano) y `sdk-overrides/**`, `tools/android/**`.
+- El job del APK restauraba el caché en `tools/rexglue-android` y el del SDK lo guardaba en `sdk-android`. Ahora
+  todo usa `sdk-android/`.
+- Con caché activo no se descarga el código fuente del SDK ni sus submódulos.
+- ccache (`CMAKE_*_COMPILER_LAUNCHER`), guardado aunque falle: un cambio en `sdk-overrides/` solo recompila lo que cambió.
+
+Se valida con la copia: el YAML se parsea y la expresión de la raíz Java se comprueba sobre un árbol simulado.
+No se ha ejecutado en GitHub todavía.

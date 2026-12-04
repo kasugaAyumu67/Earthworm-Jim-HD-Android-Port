@@ -1,8 +1,17 @@
 # Android APK, built entirely in GitHub Actions.
 #
-# Status: NOT RUN YET. See docs/ANDROID-PORT.md for the log of the runs so far and the
-# known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
+# Status: the SDK job is being brought up run by run. See docs/ANDROID-PORT.md for the log of the runs so
+# far and the known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
 # sources come from the SDK build and are cached with it.
+#
+# Caching (why the SDK is not rebuilt on every run):
+#   - sdk-android/ (the SDK install, with the SDL Java sources) is cached under a key made of the SDK
+#     version, NDK, API, STL, SDK_CACHE_REV and the hash of sdk-overrides/ and tools/android/. Editing this
+#     workflow file does NOT change the key. Bump SDK_CACHE_REV by hand when the SDK steps below change
+#     in a way the hashed files do not show.
+#   - .ccache/ keeps compiled objects between runs, so an SDK rebuild (after an overrides change, or after
+#     a failed run) only compiles what changed. It is saved even when the job fails.
+#   - The job that uses the SDK (apk) restores the same key; it never builds the SDK itself.
 #
 # The APK job needs only default.xex (the game's executable, 26 MB), which the codegen reads.
 # It is downloaded from a secret URL (docs/PRIVATE-ASSETS.md). Neither the file nor its URL is in git.
@@ -28,6 +37,8 @@ env:
   ABI: "arm64-v8a"
   # The SDK and the game must use the same C++ runtime.
   ANDROID_STL: "c++_shared"
+  # Manual revision of the SDK build (see the header). Bump it when the SDK steps change.
+  SDK_CACHE_REV: "2"
 
 jobs:
   sdk-android:
@@ -38,8 +49,19 @@ jobs:
       # This repo (patches are read from sdk-overrides/ at the workspace root).
       - uses: actions/checkout@v4
 
-      # The SDK goes in a subfolder; clean: false keeps this repo's files in place.
-      - uses: actions/checkout@v4
+      # Looked up first, so a hit skips the SDK checkout (with its submodules) and the whole build.
+      # The post-job save runs only if this job succeeds: a complete, verified SDK is the only thing cached.
+      - name: Restore ReXGlue for Android from the cache
+        id: sdkcache
+        uses: actions/cache@v4
+        with:
+          path: sdk-android
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+
+      - name: Check out ReXGlue sources
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # The SDK goes in a subfolder; clean: false keeps this repo's files in place.
+        uses: actions/checkout@v4
         with:
           repository: rexglue/rexglue-sdk
           ref: v${{ env.REXGLUE_VERSION }}
@@ -48,15 +70,18 @@ jobs:
           clean: false
 
       - name: Install NDK
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         uses: nttld/setup-ndk@v1
         id: ndk
         with:
           ndk-version: ${{ env.NDK_VERSION }}
 
       - name: Install build tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
 
       - name: Patch SDK for Android (X11/Wayland are desktop-only)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         # src/gpu/CMakeLists.txt requires x11-xcb and wayland-client on every non-Windows,
         # non-Apple platform. Android has neither; its Vulkan surface is VK_KHR_android_surface.
         # The pattern must exist: a silent no-op would fail later, in a less clear place.
@@ -65,13 +90,6 @@ jobs:
           grep -q 'if (NOT WIN32 AND NOT APPLE)' "$f" || { echo "Patrón no encontrado en $f (¿cambió el SDK?)"; exit 1; }
           sed -i 's/if (NOT WIN32 AND NOT APPLE)/if (NOT WIN32 AND NOT APPLE AND NOT ANDROID)/' "$f"
           grep -n "NOT ANDROID" "$f"
-
-      - name: Cache ReXGlue for Android
-        id: sdkcache
-        uses: actions/cache@v4
-        with:
-          path: sdk-android
-          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-${{ hashFiles('.github/workflows/android.yml', 'sdk-overrides/**', 'patches/**') }}
 
       - name: Overlay Android files onto the SDK
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -97,10 +115,26 @@ jobs:
         if: steps.sdkcache.outputs.cache-hit != 'true'
         run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
 
+      - name: Restore the compiler cache (ccache)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # Keyed by run id, so every run saves what it compiled; restore-keys picks the latest one.
+        # save-always: a failed run still leaves its finished objects for the next one.
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-
+          save-always: true
+
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
         # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
         # toolchain and the Vulkan Android surface. Expect to adjust flags on the first run.
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: "2G"
         run: |
           # android_compat.h (sdk-overrides/include/rex) is forced into every SDK file: it declares
           # what v0.12 lacks on Android and silences unused-parameter errors (see its header).
@@ -109,11 +143,14 @@ jobs:
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h" \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
+          ccache -s
 
       - name: Export SDL3 Java sources and check the SDL library
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -122,8 +159,12 @@ jobs:
         run: |
           f=$(find rexglue-sdk -path '*org/libsdl/app/SDLActivity.java' | head -1)
           test -n "$f" || { echo "No se encuentra SDLActivity.java en el SDK (¿submódulo SDL3 sin descargar?)"; exit 1; }
+          # SDLActivity.java sits at <java root>/org/libsdl/app/: the java root is three levels above its
+          # folder. $f is a file, so it cannot be the base of realpath (that made the copy take all of /).
+          javaroot=$(realpath "$(dirname "$f")/../../..")
+          test -f "$javaroot/org/libsdl/app/SDLActivity.java" || { echo "Raíz Java de SDL mal calculada: $javaroot"; exit 1; }
           mkdir -p sdk-android/sdl-java
-          cp -r "$(realpath "$f/../../../..")/." sdk-android/sdl-java/
+          cp -r "$javaroot/." sdk-android/sdl-java/
           test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java
           find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK"; exit 1; }
 
@@ -182,13 +223,14 @@ jobs:
         id: sdkcache
         uses: actions/cache/restore@v4
         with:
-          path: tools/rexglue-android
+          # Same path and key expression as the sdk-android job: the two must stay identical.
+          path: sdk-android
           fail-on-cache-miss: true
-          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-${{ hashFiles('.github/workflows/android.yml', 'sdk-overrides/**', 'patches/**') }}
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
 
       - name: Check the restored SDK
         run: |
-          test -f tools/rexglue-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
+          test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
 
       - name: Download ReXGlue host tools (codegen runs on the Linux runner)
         if: steps.gencache.outputs.cache-hit != 'true'
@@ -229,7 +271,7 @@ jobs:
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
-            -DREXGLUE_ANDROID_DIR=$PWD/tools/rexglue-android \
+            -DREXGLUE_ANDROID_DIR=$PWD/sdk-android \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
           test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
@@ -237,7 +279,7 @@ jobs:
           mkdir -p "$JNI"
           cp ewj/out/android/libmain.so "$JNI"/
           # The SDK's shared libraries (SDL3, rexruntime, the GPU plugin) and the C++ runtime.
-          find tools/rexglue-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
+          find sdk-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
           cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
           test -f "$JNI/libSDL3.so" || { echo "Falta libSDL3.so en el APK"; exit 1; }
           ls -la "$JNI"
@@ -253,7 +295,7 @@ jobs:
             echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
           fi
-          gradle -p android --no-daemon -Psdl.java.dir="$PWD/tools/rexglue-android/sdl-java" assembleRelease
+          gradle -p android --no-daemon -Psdl.java.dir="$PWD/sdk-android/sdl-java" assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
