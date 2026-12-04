@@ -95,7 +95,7 @@ jobs:
 
       - name: Create empty pthread and rt link stubs (bionic has them in libc)
         if: steps.sdkcache.outputs.cache-hit != 'true'
-        run: tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
 
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -222,7 +222,7 @@ jobs:
 
       - name: Build the native library (libmain.so)
         run: |
-          tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+          bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
           cmake -S ewj -B ewj/out/android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \

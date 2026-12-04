@@ -191,3 +191,10 @@ librerías separadas, y el CMake del SDK las añade en Unix.
 `tools/android/make_link_stubs.sh` crea `libpthread.a` y `librt.a` vacías (un objeto sin uso, compilado con el
 clang del NDK para arm64). Se pasan con `-L` al enlazado del SDK y del juego. Si el enlazado pide otra
 librería del sistema, se añade con el mismo mecanismo.
+
+## Log de la undécima ejecución (paso de stubs)
+
+`tools/android/make_link_stubs.sh` falla con `Permission denied` (código 126): en el repositorio de GitHub el
+archivo no tiene el bit de ejecución. Los pasos del workflow lo llaman ahora con `bash ...`, así que no depende
+del modo del archivo. Para que quede bien en git, también puede marcarse ejecutable:
+`git update-index --chmod=+x tools/android/make_link_stubs.sh`.
