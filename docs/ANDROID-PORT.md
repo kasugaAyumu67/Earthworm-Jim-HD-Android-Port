@@ -308,3 +308,26 @@ empaqueta `librexgpu-xenos.so`).
 
 Pendiente de comprobar en la siguiente ejecución: que `librexgpu-xenos.so` (o el nombre que tenga en Android) acaba en
 `jniLibs` del APK. El paso que copia `lib*.so` del SDK lo incluiría si el SDK lo compila para Android.
+
+## Log de la decimoséptima ejecución (APK, libmain.so: codegen del build cruzado)
+
+`find_package`, `find_dependency(SDL3)` y `GPU_PLUGINS` pasan. El codegen del APK (paso aparte, con la herramienta
+del host) también pasa. Fallo en el build nativo: el paso de codegen de CMake
+(`codegen.build.stamp`) ejecuta `sdk-android/bin/rexglue`, que es el binario **de Android** (ARM64). Corre en el
+runner x86-64: `Exec format error` (`/bin/sh: ... rexglue: Exec format error`).
+
+Causa, comprobada en el código del SDK v0.12.0 (descargado de su tag): `rexglue_project()` llama a
+`rexglue_add_codegen(... TOOL $<TARGET_FILE:rex::rexglue>)`, y `rex::rexglue` es el ejecutable del propio SDK. En un
+build cruzado eso es el binario del destino. Es el riesgo 1 de la lista de arriba.
+
+Corrección:
+- `ewj/CMakeLists.txt`: si se pasa `REXGLUE_HOST_CODEGEN`, se reemplaza la ubicación del target importado
+  `rex::rexglue` por esa ruta antes de `rexglue_project()`. Comprobado con un paquete de prueba: sin la corrección
+  la ruta es la del binario de Android; con ella, la del host.
+- El workflow pasa `REXGLUE_HOST_CODEGEN` (la herramienta 0.12.0 del host, la misma versión que el SDK) y
+  comprueba que sea ejecutable.
+- El paso que descarga la herramienta del host ya no depende del caché de codegen: el build nativo vuelve a
+  ejecutar el codegen (su sello no está en caché), así que la herramienta siempre hace falta.
+
+Coste: el codegen se repite en el build nativo (unos 24 s) aunque el caché del codegen acierte. Si molesta, se
+puede cachear `ewj/generated/default/codegen.build.stamp` y el `.d` del build.

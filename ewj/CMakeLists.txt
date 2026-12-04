@@ -22,6 +22,16 @@ if(ANDROID AND REXGLUE_ANDROID_DIR)
   set(rexglue_DIR "${REXGLUE_ANDROID_DIR}/lib/cmake/rexglue")
 endif()
 find_package(rexglue 0.12.0 REQUIRED CONFIG)
+# Cross build: rex::rexglue is the TARGET binary (bin/rexglue for Android), and rexglue_project runs it as the
+# codegen step. That binary cannot run on the build host (CI run 17: "Exec format error"), so codegen uses the
+# host tool passed by the workflow (the same release, 0.12.0). The imported target's location is replaced
+# before rexglue_project reads it.
+if(REXGLUE_HOST_CODEGEN)
+  foreach(_cfg IN ITEMS RELEASE RELWITHDEBINFO DEBUG)
+    set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION_${_cfg} "${REXGLUE_HOST_CODEGEN}")
+  endforeach()
+  set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION "${REXGLUE_HOST_CODEGEN}")
+endif()
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)
 
 # setjmp/longjmp are only called through long-branch veneers, which codegen does

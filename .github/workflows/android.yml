@@ -233,7 +233,7 @@ jobs:
           test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
 
       - name: Download ReXGlue host tools (codegen runs on the Linux runner)
-        if: steps.gencache.outputs.cache-hit != 'true'
+        # Always: the native build runs codegen again (its stamp is not cached), and it needs this tool.
         run: |
           wget -q -O /tmp/rexglue-linux.zip \
             "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
@@ -266,12 +266,15 @@ jobs:
         run: |
           bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
+          host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
+          test -x "$host_rexglue" || { echo "Falta la herramienta de codegen del host: $host_rexglue"; exit 1; }
           cmake -S ewj -B ewj/out/android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
             -DREXGLUE_ANDROID_DIR=$PWD/sdk-android \
+            -DREXGLUE_HOST_CODEGEN="$host_rexglue" \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
           test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
