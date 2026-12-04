@@ -12,8 +12,11 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The Android SDK is built by the workflow into REXGLUE_ANDROID_DIR (its install prefix).
+# A cross toolchain may limit find_package to its own root path, and then CMAKE_PREFIX_PATH does not reach
+# the prefix (CI run 14 failed this way). The config directory is given directly: <pkg>_DIR is used as is.
 if(ANDROID AND REXGLUE_ANDROID_DIR)
   list(PREPEND CMAKE_PREFIX_PATH "${REXGLUE_ANDROID_DIR}")
+  set(rexglue_DIR "${REXGLUE_ANDROID_DIR}/lib/cmake/rexglue")
 endif()
 find_package(rexglue 0.12.0 REQUIRED CONFIG)
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)

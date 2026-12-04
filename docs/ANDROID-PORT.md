@@ -239,3 +239,43 @@ Otra advertencia del codegen, no bloqueante: «Function 0x836B1CE0 is 1766516 by
 
 Caché de codegen: se guarda solo al terminar con éxito (como el SDK). Como este run falló, la siguiente ejecución
 repetirá el codegen (24 s). La clave cambia porque `tools/patch_setjmp.cmake` forma parte de ella.
+
+## Log de la decimocuarta ejecución (APK, libmain.so: find_package(rexglue))
+
+El SDK se restaura del caché (`rev2`) en el job del APK, con `sdk-android/lib/cmake/rexglue/rexglueConfig.cmake`
+dentro (se instaló en la ejecución que lo compiló). El codegen pasa, y `patch_setjmp.cmake` también.
+
+Fallo: `CMakeLists.txt:18 find_package(rexglue 0.12.0)` no encuentra `rexglueConfig.cmake`, aunque
+`REXGLUE_ANDROID_DIR` apunta al prefijo y ese prefijo está en `CMAKE_PREFIX_PATH`.
+
+Causa probable (no confirmada contra el `android.toolchain.cmake` del NDK, que no está en este entorno): un toolchain
+cruzado puede limitar `find_package` a su propia raíz (`CMAKE_FIND_ROOT_PATH_MODE_PACKAGE`), y entonces el prefijo
+absoluto se ignora. Reproducido con un toolchain de prueba que activa esa restricción: falla igual, y pasa cuando
+se fija el directorio de configuración con `rexglue_DIR`.
+
+Corrección en `ewj/CMakeLists.txt`: en Android, además de `CMAKE_PREFIX_PATH`, `set(rexglue_DIR
+"${REXGLUE_ANDROID_DIR}/lib/cmake/rexglue")`. `<pkg>_DIR` se usa tal cual, sin pasar por la raíz de búsqueda.
+Si el build sigue sin encontrarlo, el mensaje de CMake dirá la ruta que probó.
+
+Pendiente de ver en la siguiente ejecución: si `rexglue_project()` vuelve a lanzar el codegen con la herramienta del
+host (en Android sería un binario ARM), que es el riesgo 1 de la lista de arriba.
+
+## Log de la decimocuarta ejecución (APK, libmain.so: find_package(rexglue))
+
+El SDK se restaura del caché (`rev2`) en el job del APK, con `sdk-android/lib/cmake/rexglue/rexglueConfig.cmake`
+dentro (se instaló en la ejecución que lo compiló). El codegen pasa, y `patch_setjmp.cmake` también.
+
+Fallo: `CMakeLists.txt:18 find_package(rexglue 0.12.0)` no encuentra `rexglueConfig.cmake`, aunque
+`REXGLUE_ANDROID_DIR` apunta al prefijo y ese prefijo está en `CMAKE_PREFIX_PATH`.
+
+Causa probable (no confirmada contra el `android.toolchain.cmake` del NDK, que no está en este entorno): un toolchain
+cruzado puede limitar `find_package` a su propia raíz (`CMAKE_FIND_ROOT_PATH_MODE_PACKAGE`), y entonces el prefijo
+absoluto se ignora. Reproducido con un toolchain de prueba que activa esa restricción: falla igual, y pasa cuando
+se fija el directorio de configuración con `rexglue_DIR`.
+
+Corrección en `ewj/CMakeLists.txt`: en Android, además de `CMAKE_PREFIX_PATH`, `set(rexglue_DIR
+"${REXGLUE_ANDROID_DIR}/lib/cmake/rexglue")`. `<pkg>_DIR` se usa tal cual, sin pasar por la raíz de búsqueda.
+Si el build sigue sin encontrarlo, el mensaje de CMake dirá la ruta que probó.
+
+Pendiente de ver en la siguiente ejecución: si `rexglue_project()` vuelve a lanzar el codegen con la herramienta del
+host (en Android sería un binario ARM), que es el riesgo 1 de la lista de arriba.
