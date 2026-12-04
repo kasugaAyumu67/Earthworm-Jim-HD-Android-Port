@@ -169,3 +169,15 @@ Pasan `memory_posix.cpp` y `fiber_posix.cpp`. Fallan cinco puntos de `threading_
 Las dos correcciones de nombre van en el workflow y no en una cabecera global: un alias en
 `rex::` o una macro sobre `current_thread` afectaría a todas las unidades del SDK. Si el texto
 exacto cambia, el paso falla con mensaje y no edita la línea equivocada.
+
+## Log de la novena ejecución (SDK, threading_posix.cpp)
+
+Corrección de la ejecución anterior: **v0.12.0 no tiene `rex::string::copy_truncating`**; no hay ninguna
+`copy_truncating` declarada en `rex` para Android. El `sed` que cambiaba la llamada a `rex::string::` empeoró
+el error y se retira. `android_compat.h` define `rex::copy_truncating` con la firma que usa el SDK
+(destino, cadena, tamaño del búfer).
+
+Además, `pthread_mutexattr_setrobust` no existe en bionic. Se suministra una versión que devuelve `ENOTSUP`:
+el SDK ya comprueba `== 0` y así usa la ruta de mutex normal, la única que bionic soporta.
+
+El paso del workflow solo corrige `current_thread` → `g_current_thread`, con comprobación previa del texto.

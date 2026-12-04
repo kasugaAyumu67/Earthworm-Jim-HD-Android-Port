@@ -81,19 +81,17 @@ jobs:
           test -d "$GITHUB_WORKSPACE/sdk-overrides" || { echo "Falta la carpeta sdk-overrides/ en la raíz del repo"; exit 1; }
           cp -rv "$GITHUB_WORKSPACE/sdk-overrides/." rexglue-sdk/
 
-      - name: Fix two name errors in threading_posix.cpp (Android path)
+      - name: Fix the current_thread name in threading_posix.cpp (Android path)
         if: steps.sdkcache.outputs.cache-hit != 'true'
-        # v0.12.0 calls rex::copy_truncating (the function is rex::string::copy_truncating) and names
-        # current_thread where its variable is g_current_thread. Both lines are checked before editing:
-        # if the SDK text changes, this step fails instead of editing the wrong line.
+        # v0.12.0 names current_thread where its variable is g_current_thread (an Android-only path that
+        # was never compiled). The two lines are checked before editing: if the SDK text changes, this
+        # step fails instead of editing the wrong line. rex::copy_truncating is supplied by android_compat.h.
         run: |
           f=rexglue-sdk/src/base/threading_posix.cpp
-          grep -q 'rex::copy_truncating(' "$f" || { echo "No está rex::copy_truncating en $f"; exit 1; }
           grep -q '&& current_thread) {' "$f" || { echo "No está 'current_thread' en $f"; exit 1; }
-          sed -i 's/rex::copy_truncating(/rex::string::copy_truncating(/g' "$f"
           sed -i 's/&& current_thread) {/\&\& g_current_thread) {/' "$f"
           sed -i 's/^    current_thread->GetCondition()/    g_current_thread->GetCondition()/' "$f"
-          grep -n "copy_truncating\|g_current_thread" "$f" | head
+          grep -n "g_current_thread" "$f" | head
 
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
