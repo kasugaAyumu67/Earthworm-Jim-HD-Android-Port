@@ -152,3 +152,20 @@ por ramas de otras plataformas, no fallos. Sigue siendo solo para el build de An
 (el mismo hueco que señaló reNut). En nfsmw, la copia del mismo SDK no incluye esa cabecera y el hilo compila.
 Se añade `sdk-overrides/include/rex/main_android.h` vacía: el punto de entrada de Android es `SDL_main`, no esa
 cabecera. Si el compilador reporta un símbolo que faltaba en ella, se declara ahí.
+
+## Log de la octava ejecución (SDK, threading_posix.cpp)
+
+Pasan `memory_posix.cpp` y `fiber_posix.cpp`. Fallan cinco puntos de `threading_posix.cpp`:
+
+- `PTHREAD_MUTEX_ROBUST` y `pthread_mutex_consistent`: bionic no tiene mutexes robustos. Se suministran en
+  `android_compat.h`; sin mutexes robustos no hay muerte de propietario que reportar, así que
+  `pthread_mutex_consistent` no hace nada.
+- `-Wshadow` en un bloque de bloqueo anidado: desactivado para el build de Android.
+- `rex::copy_truncating`: en v0.12.0 la función está en `rex::string`. Es un error de nombre del SDK.
+  Se corrige en el sitio de la llamada (paso del workflow, con comprobación previa del texto).
+- `current_thread`: la variable se llama `g_current_thread`. Es un error de código de la rama de Android
+  que nunca se compiló. Corregido igual que el anterior.
+
+Las dos correcciones de nombre van en el workflow y no en una cabecera global: un alias en
+`rex::` o una macro sobre `current_thread` afectaría a todas las unidades del SDK. Si el texto
+exacto cambia, el paso falla con mensaje y no edita la línea equivocada.
