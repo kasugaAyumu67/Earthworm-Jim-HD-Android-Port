@@ -41,6 +41,18 @@ if(ANDROID)
 endif()
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)
 
+# Generated units the optimizer did not finish at -O1 in CI (run 2026-12-04: unit 237 stayed at 257/260
+# for more than 40 minutes). They are compiled at -O0: much faster to build, and only the functions in
+# these units run slower. Add a unit number here if another one stalls.
+set(EWJ_ANDROID_O0_UNITS 237)
+if(ANDROID)
+  foreach(_unit IN LISTS EWJ_ANDROID_O0_UNITS)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/earthworm_jim_hd_recomp.${_unit}.cpp"
+        PROPERTIES GENERATED TRUE COMPILE_OPTIONS "-O0")
+  endforeach()
+endif()
+
 # setjmp/longjmp are only called through long-branch veneers, which codegen does
 # not see through: tools/patch_setjmp.cmake rewrites those calls after every
 # codegen (NOTES.md). setup.ps1 runs it; this runs it in the build's codegen step
