@@ -279,3 +279,18 @@ Si el build sigue sin encontrarlo, el mensaje de CMake dirá la ruta que probó.
 
 Pendiente de ver en la siguiente ejecución: si `rexglue_project()` vuelve a lanzar el codegen con la herramienta del
 host (en Android sería un binario ARM), que es el riesgo 1 de la lista de arriba.
+
+## Log de la decimoquinta ejecución (APK, libmain.so: SDL3 desde rexglueConfig.cmake)
+
+`find_package(rexglue)` ya encuentra el paquete (la corrección de la ejecución anterior funciona). Fallo siguiente:
+`rexglueConfig.cmake:56` hace `find_dependency(SDL3)` y no encuentra `SDL3Config.cmake`, aunque está en
+`sdk-android/lib/cmake/SDL3/`. Es el mismo problema: el toolchain limita la búsqueda a su raíz y el prefijo
+del SDK no es una raíz.
+
+Corrección en `ewj/CMakeLists.txt`: el prefijo del SDK se añade también a `CMAKE_FIND_ROOT_PATH`, así todas las
+dependencias instaladas bajo él se encuentran (SDL3 incluido). Reproducido con un toolchain de prueba: sin la
+corrección falla con el mismo error de `CMakeFindDependencyMacro`; con ella pasa, también sin la línea `rexglue_DIR`.
+Se mantienen las dos (`rexglue_DIR` es una ubicación explícita).
+
+Pendiente: si las dependencias del SDK necesitan otros paquetes que no estén en ese prefijo, aparecerán en el
+siguiente log con el mismo mensaje de `find_dependency`.
