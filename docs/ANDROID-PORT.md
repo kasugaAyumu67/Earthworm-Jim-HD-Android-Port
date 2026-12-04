@@ -58,7 +58,7 @@ Cambios en esta iteración, basados en el port de NFSMW Android Evolved (`docs/p
   `GameActivity extends SDLActivity`. SDL crea la superficie Vulkan y el `SDL_main` del SDK ejecuta el
   juego. Se elimina el código propio de `ANativeWindow`.
 - **CMake** (`ewj/CMakeLists.txt`): rama `if(ANDROID)`: biblioteca `SHARED` con `OUTPUT_NAME main`
-  (SDLActivity busca `libmain.so`), backend Xenos (`GPU_PLUGINS xenos`), enlaces `log` y `vulkan`,
+  (SDLActivity busca `libmain.so`), backend Xenos (por defecto del SDK; `GPU_PLUGINS` no existe en v0.12.0, ver ejecución 16), enlaces `log` y `vulkan`,
   páginas de 16 KB, sin lanzador de escritorio, y las fuentes `src/android/*` en el objeto común.
   El prefijo del SDK sale de `REXGLUE_ANDROID_DIR`.
 - **JNI** (`ewj/src/android/android_jni.cpp`): `setPad` y `probeGpuNative`. Se quita `start`.
@@ -294,3 +294,17 @@ Se mantienen las dos (`rexglue_DIR` es una ubicación explícita).
 
 Pendiente: si las dependencias del SDK necesitan otros paquetes que no estén en ese prefijo, aparecerán en el
 siguiente log con el mismo mensaje de `find_dependency`.
+
+## Log de la decimosexta ejecución (APK, libmain.so: GPU_PLUGINS)
+
+`find_package(rexglue)` y `find_dependency(SDL3)` ya pasan. El SDK se encuentra («Found ReXGlue SDK 0.12.0»).
+Fallo: `rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)` en `ewj/CMakeLists.txt:98`: el SDK de Android
+dice «'GPU_PLUGINS' is not accepted; the keywords are NO_COPY and EXCLUDE <name>...». `GPU_PLUGINS` vino del
+port de NFSMW, y no existe en v0.12.0.
+
+Corrección: en Android se usa la misma llamada que en las demás plataformas, `rexglue_setup_target(earthworm_jim_hd)`.
+El backend Xenos es el valor por defecto del SDK (los builds de escritorio lo usan así y `tools/build_appimage.sh`
+empaqueta `librexgpu-xenos.so`).
+
+Pendiente de comprobar en la siguiente ejecución: que `librexgpu-xenos.so` (o el nombre que tenga en Android) acaba en
+`jniLibs` del APK. El paso que copia `lib*.so` del SDK lo incluiría si el SDK lo compila para Android.

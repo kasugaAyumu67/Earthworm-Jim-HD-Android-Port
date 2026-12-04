@@ -92,13 +92,10 @@ if(NOT ANDROID)
   set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME earthworm_jim_hd_game)
 endif()
 
-# GPU_PLUGINS puts the Xenos GPU backend next to the program. On Android it is the only backend: the
-# native renderer (nfsmw) is specific to that game, so Earthworm uses the generic Xenos path.
-if(ANDROID)
-  rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)
-else()
-  rexglue_setup_target(earthworm_jim_hd)
-endif()
+# The Xenos GPU backend (librexgpu-xenos.so) is the SDK's default on every platform, so the call is the same
+# everywhere. The GPU_PLUGINS keyword does not exist in the SDK v0.12.0 installed on Android (CI run 16: "'GPU_PLUGINS'
+# is not accepted", the keywords are NO_COPY and EXCLUDE).
+rexglue_setup_target(earthworm_jim_hd)
 target_link_libraries(earthworm_jim_hd PRIVATE earthworm_jim_hd_common)
 if(ANDROID)
   target_link_libraries(earthworm_jim_hd PRIVATE log vulkan)  # liblog and the NDK's Vulkan loader
