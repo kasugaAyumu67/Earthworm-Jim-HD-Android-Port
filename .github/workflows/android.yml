@@ -93,6 +93,10 @@ jobs:
           sed -i 's/^    current_thread->GetCondition()/    g_current_thread->GetCondition()/' "$f"
           grep -n "g_current_thread" "$f" | head
 
+      - name: Create empty pthread and rt link stubs (bionic has them in libc)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+
       - name: Build ReXGlue for Android
         if: steps.sdkcache.outputs.cache-hit != 'true'
         # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
@@ -106,6 +110,8 @@ jobs:
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
 
@@ -216,13 +222,15 @@ jobs:
 
       - name: Build the native library (libmain.so)
         run: |
+          tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
           cmake -S ewj -B ewj/out/android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
-            -DREXGLUE_ANDROID_DIR=$PWD/tools/rexglue-android
+            -DREXGLUE_ANDROID_DIR=$PWD/tools/rexglue-android \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
           test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
           JNI=android/app/src/main/jniLibs/$ABI

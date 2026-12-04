@@ -181,3 +181,13 @@ Además, `pthread_mutexattr_setrobust` no existe en bionic. Se suministra una ve
 el SDK ya comprueba `== 0` y así usa la ruta de mutex normal, la única que bionic soporta.
 
 El paso del workflow solo corrige `current_thread` → `g_current_thread`, con comprobación previa del texto.
+
+## Log de la décima ejecución (SDK, enlazado)
+
+Todas las unidades de `rexbase` compilan para Android. Falla el enlazado de `librexbase.so`:
+`unable to find library -lpthread` y `-lrt`. Bionic incluye pthread y rt dentro de `libc`, no hay
+librerías separadas, y el CMake del SDK las añade en Unix.
+
+`tools/android/make_link_stubs.sh` crea `libpthread.a` y `librt.a` vacías (un objeto sin uso, compilado con el
+clang del NDK para arm64). Se pasan con `-L` al enlazado del SDK y del juego. Si el enlazado pide otra
+librería del sistema, se añade con el mismo mecanismo.
