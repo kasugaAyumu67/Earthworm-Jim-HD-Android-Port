@@ -49,7 +49,7 @@ class LauncherActivity : Activity() {
             text = "Jugar"
             isAllCaps = false
             setOnClickListener {
-                startActivity(Intent(this@LauncherActivity, MainActivity::class.java))
+                startActivity(Intent(this@LauncherActivity, GameActivity::class.java))
             }
         }
 

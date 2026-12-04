@@ -1,7 +1,7 @@
-// JNI entry points called by android/app/.../NativeBridge.kt.
+// JNI entry points called by android/app/.../NativeBridge.kt. They live in
+// libmain.so next to the game (SDLActivity loads that library).
 #if defined(__ANDROID__)
 
-#include <android/log.h>
 #include <jni.h>
 
 #include "android_pad.h"
@@ -15,14 +15,11 @@ Java_com_ewj_hd_NativeBridge_setPad(JNIEnv*, jclass, jint buttons, jint lt, jint
                        static_cast<int16_t>(lx), static_cast<int16_t>(ly));
 }
 
-// Not implemented yet: the runtime entry point that takes the ANativeWindow
-// and the game folder. See docs/ANDROID.md, section "Pendiente".
+// True when the GPU has what the renderer needs (Vulkan 1.1+, descriptor indexing, 4 sets).
+// The probe logs its full report (MALI_PROBE) to logcat.
 JNIEXPORT jboolean JNICALL
-Java_com_ewj_hd_NativeBridge_start(JNIEnv*, jclass, jobject /*surface*/, jstring /*game_dir*/) {
-  // Log the GPU capabilities first; the runtime itself is still pending.
-  ewj::android::RunMaliProbe();
-  __android_log_write(ANDROID_LOG_WARN, "EWJ", "runtime entry not implemented yet (docs/ANDROID.md)");
-  return JNI_FALSE;
+Java_com_ewj_hd_NativeBridge_probeGpuNative(JNIEnv*, jclass) {
+  return ewj::android::RunMaliProbe().meets_minimum ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

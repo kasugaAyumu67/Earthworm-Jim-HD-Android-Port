@@ -46,3 +46,71 @@ Fallos en `crash_posix.cpp` (`backtrace`, bionic lo tiene desde API 33) y en
   archivos que cambian el codegen. Si el paquete no cambia, no se repite el extract ni el codegen.
 - Pendiente: ccache para la compilación nativa del juego, y el caché de Gradle ya lo
   cubre `gradle/actions/setup-gradle`.
+
+## Iteración 3: arranque con SDL y CMake Android (no compilado)
+
+Cambios en esta iteración, basados en el port de NFSMW Android Evolved (`docs/porting-another-game.md`,
+`android/app/src/main/java/com/nfsmw/android/GameActivity.java`) y en el código del propio repo:
+
+- **Arranque**: la app pasa de un `SurfaceView` propio (con un `NativeBridge.start` vacío) a
+  `GameActivity extends SDLActivity`. SDL crea la superficie Vulkan y el `SDL_main` del SDK ejecuta el
+  juego. Se elimina el código propio de `ANativeWindow`.
+- **CMake** (`ewj/CMakeLists.txt`): rama `if(ANDROID)`: biblioteca `SHARED` con `OUTPUT_NAME main`
+  (SDLActivity busca `libmain.so`), backend Xenos (`GPU_PLUGINS xenos`), enlaces `log` y `vulkan`,
+  páginas de 16 KB, sin lanzador de escritorio, y las fuentes `src/android/*` en el objeto común.
+  El prefijo del SDK sale de `REXGLUE_ANDROID_DIR`.
+- **JNI** (`ewj/src/android/android_jni.cpp`): `setPad` y `probeGpuNative`. Se quita `start`.
+- **Argumentos** del juego: `--app.root`, `--game_data_root`, `--present_letterbox=true`. Son los nombres
+  que usa el código (`paths.cpp`, `settings.cpp`, `main.cpp`).
+- **Letterbox**: el 16:9 lo hace el propio juego (`present_letterbox`, ya es `true` por defecto). Por eso
+  se quita el `AspectFrame` de la app; los controles táctiles viven en las barras.
+- **Workflow**:
+  - el `.so` que se empaqueta es `libmain.so` (antes copiaba `libearthworm_jim_hd.so`, que SDL no encuentra);
+  - el job del SDK exporta el Java de SDL3 (`SDLActivity.java`) junto a la instalación, porque el job del
+    APK no tiene el código fuente del SDK; el APK lo recibe con `-Psdl.java.dir`;
+  - SDK y juego usan el mismo STL (`c++_shared`) y se copia `libc++_shared.so`;
+  - el `sed` sobre el CMake del SDK falla si su patrón no aparece (antes pasaba en silencio);
+  - se usa `gradle` con `setup-gradle` en lugar de un `gradlew` que el repo no tiene.
+- **Caché**: la clave del SDK incluye `sdk-overrides/**` y `patches/**`. Cambiar el workflow vuelve
+  a compilar el SDK (una hora aproximada).
+
+### Qué se ha comprobado y qué no
+
+- Comprobado leyendo código: los nombres de los ajustes, las firmas de `SDLActivity` (copia de SDL3 en
+  xendroid; la versión del SDK puede diferir, por eso el workflow usa la del SDK), el YAML del workflow.
+- **No comprobado**: ninguna compilación (ni CMake, ni Kotlin, ni NDK), ningún APK, ningún arranque.
+
+### Riesgos conocidos (en orden de probabilidad de fallo)
+
+1. **Codegen dentro del build cruzado**: `rexglue_project` puede intentar generar código con la
+   herramienta del host. En Android esa herramienta es ARM. El workflow ya genera el código en el runner
+   Linux y lo cachea; hay que comprobar que la build cruzada no vuelve a ejecutarlo.
+2. **SDK para Android**: el primer job ya falló en el configure (Clang 18) y en la biblioteca X11/Wayland;
+   la siguiente dependencia de escritorio aparecerá en el siguiente log.
+3. **Mapeo de memoria**: el port de NFSMW señala que el espacio de direcciones de Android puede no admitir
+   las vistas de memoria de 4 GiB del invitado (riesgo 1 de su plan). Es el riesgo de fondo que no se ha tocado.
+4. **Fibers y TLS**: `patches/rexglue-0.12-android-fibers.patch` (ver arriba).
+5. **Carga de `libmain.so`**: `NativeBridge` la carga antes de que SDL la ejecute, para poder llamar a la
+   comprobación de GPU. Los constructores estáticos del juego se ejecutarían entonces antes de SDL.
+   Si da problemas, la comprobación se mueve a un hilo después de `onCreate`.
+6. **Rendimiento de Xenos** en el Poco X8 Pro Max (Immortalis-G925): desconocido. Es el backend genérico, no
+   el renderer nativo de NFSMW; puede ser lento. La medida es el primer objetivo tras arrancar.
+
+### Notas de los otros repos revisados
+
+- **nfsmw-android** (`GameActivity`, `porting-another-game.md`): patrón de arranque y de argumentos.
+- **NFS Carbon** y **nfsmw-android**: su `docs/compatibilidad-android-0.5.4.md` documenta que Mali-G52 con
+  Vulkan 1.3 puede no tener `runtimeDescriptorArray` ni las flags de descriptor indexing. Por eso
+  `probeGpuNative` comprueba eso y no la versión de Vulkan.
+- **xendroid-mali**: es un emulador de Xenia (Adreno), no un port de juego. Su `GAME_COMPAT.md` documenta
+  workarounds de GPU que pueden servir si Xenos falla en un dispositivo concreto, por ejemplo
+  `depth_float24_convert_in_pixel_shader` (ya en el ajuste del SDK). Su parte Mali es solo herramientas
+  de análisis (`xd_malioc_hot.py`). Esa parte del ZIP llegó incompleta (falta la `part1`); lo recuperado
+  está en el índice de la parte 6.
+
+### Prueba en el Poco X8 Pro Max
+
+1. Instalar el APK y abrir la app: debe mostrar el importador.
+2. Importar el ZIP de la carpeta del juego (`default.xex` + `data*.dat`).
+3. Pulsar Jugar. En logcat, buscar `MALI_PROBE` (Vulkan, descriptor indexing, 4 sets) y `libmain`.
+4. Si el probe falla, la app lo dice; no insistir sin ese dato.

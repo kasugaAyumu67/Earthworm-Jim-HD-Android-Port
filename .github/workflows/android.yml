@@ -1,8 +1,8 @@
 # Android APK, built entirely in GitHub Actions.
 #
-# Status: NOT RUN YET. ReXGlue v0.12 publishes no Android runtime, so the job
-# builds the SDK for arm64-v8a itself (step "Build ReXGlue for Android") and
-# that step is the first likely failure point. See docs/ANDROID-PORT.md.
+# Status: NOT RUN YET. See docs/ANDROID-PORT.md for the log of the runs so far and the
+# known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
+# sources come from the SDK build and are cached with it.
 #
 # Secrets (none of the game files are stored in git):
 #   EWJ_PACKAGE_URL      private URL of your own Xbox LIVE package (STFS "LIVE" file)
@@ -21,8 +21,10 @@ permissions:
 env:
   REXGLUE_VERSION: "0.12.0"
   NDK_VERSION: "r29"   # NDK r27c ships Clang 18; ReXGlue v0.12 needs Clang 20+ (CMakeLists.txt:116)
-  ANDROID_API: "33"          # bionic has backtrace() from API 33 (crash_posix.cpp); Mali Vulkan 1.1+ devices are API 28+
+  ANDROID_API: "33"    # bionic has backtrace() from API 33 (crash_posix.cpp)
   ABI: "arm64-v8a"
+  # The SDK and the game must use the same C++ runtime.
+  ANDROID_STL: "c++_shared"
 
 jobs:
   sdk-android:
@@ -53,18 +55,20 @@ jobs:
 
       - name: Patch SDK for Android (X11/Wayland are desktop-only)
         # src/gpu/CMakeLists.txt requires x11-xcb and wayland-client on every non-Windows,
-        # non-Apple platform. Android has neither, and its Vulkan surface is VK_KHR_android_surface.
+        # non-Apple platform. Android has neither; its Vulkan surface is VK_KHR_android_surface.
+        # The pattern must exist: a silent no-op would fail later, in a less clear place.
         run: |
-          sed -i 's/if (NOT WIN32 AND NOT APPLE)/if (NOT WIN32 AND NOT APPLE AND NOT ANDROID)/' \
-            rexglue-sdk/src/gpu/CMakeLists.txt
-          grep -n "NOT ANDROID" rexglue-sdk/src/gpu/CMakeLists.txt
+          f=rexglue-sdk/src/gpu/CMakeLists.txt
+          grep -q 'if (NOT WIN32 AND NOT APPLE)' "$f" || { echo "Patrón no encontrado en $f (¿cambió el SDK?)"; exit 1; }
+          sed -i 's/if (NOT WIN32 AND NOT APPLE)/if (NOT WIN32 AND NOT APPLE AND NOT ANDROID)/' "$f"
+          grep -n "NOT ANDROID" "$f"
 
       - name: Cache ReXGlue for Android
         id: sdkcache
         uses: actions/cache@v4
         with:
           path: sdk-android
-          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-${{ hashFiles('.github/workflows/android.yml', 'sdk-overrides/**', 'patches/**') }}
 
       - name: Overlay Android files onto the SDK
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -82,9 +86,22 @@ jobs:
           cmake -S rexglue-sdk -B sdk-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
+
+      - name: Export SDL3 Java sources and check the SDL library
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # SDLActivity (the Java half of SDL3) is needed by the app, but it is not in the install tree:
+        # it is copied next to the SDK so the APK job, which has no SDK source, can use it.
+        run: |
+          f=$(find rexglue-sdk -path '*org/libsdl/app/SDLActivity.java' | head -1)
+          test -n "$f" || { echo "No se encuentra SDLActivity.java en el SDK (¿submódulo SDL3 sin descargar?)"; exit 1; }
+          mkdir -p sdk-android/sdl-java
+          cp -r "$(realpath "$f/../../../..")/." sdk-android/sdl-java/
+          test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java
+          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK"; exit 1; }
 
   apk:
     needs: sdk-android
@@ -99,7 +116,11 @@ jobs:
         with:
           path: tools/rexglue-android
           fail-on-cache-miss: true
-          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('.github/workflows/android.yml') }}
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-${{ hashFiles('.github/workflows/android.yml', 'sdk-overrides/**', 'patches/**') }}
+
+      - name: Check the restored SDK
+        run: |
+          test -f tools/rexglue-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
 
       - name: Download ReXGlue host tools (codegen runs on the Linux runner)
         run: |
@@ -155,25 +176,45 @@ jobs:
         with:
           ndk-version: ${{ env.NDK_VERSION }}
 
-      - name: Build the native library (libearthworm_jim_hd.so)
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build the native library (libmain.so)
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
           cmake -S ewj -B ewj/out/android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
-            -DEWJ_ANDROID=ON \
             -DREXGLUE_ANDROID_DIR=$PWD/tools/rexglue-android
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
-          mkdir -p android/app/src/main/jniLibs/$ABI
-          cp ewj/out/android/libearthworm_jim_hd.so android/app/src/main/jniLibs/$ABI/
+          test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
+          JNI=android/app/src/main/jniLibs/$ABI
+          mkdir -p "$JNI"
+          cp ewj/out/android/libmain.so "$JNI"/
+          # The SDK's shared libraries (SDL3, rexruntime, the GPU plugin) and the C++ runtime.
+          find tools/rexglue-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
+          cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
+          test -f "$JNI/libSDL3.so" || { echo "Falta libSDL3.so en el APK"; exit 1; }
+          ls -la "$JNI"
 
       - name: Build the APK
-        working-directory: android
+        env:
+          EWJ_KEYSTORE_B64: ${{ secrets.EWJ_KEYSTORE_B64 }}
+          EWJ_KEYSTORE_PASSWORD: ${{ secrets.EWJ_KEYSTORE_PASSWORD }}
+          EWJ_KEY_ALIAS: ${{ secrets.EWJ_KEY_ALIAS }}
+          EWJ_KEY_PASSWORD: ${{ secrets.EWJ_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew 2>/dev/null || true
-          ./gradlew --no-daemon assembleRelease || gradle --no-daemon assembleRelease
+          if [ -n "$EWJ_KEYSTORE_B64" ]; then
+            echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+          fi
+          gradle -p android --no-daemon -Psdl.java.dir="$PWD/tools/rexglue-android/sdl-java" assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
           name: ewj-android-apk
           path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

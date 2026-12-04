@@ -1,6 +1,9 @@
 # Earthworm Jim HD: the game, recompiled from the Xbox Live Arcade executable by
 # the ReXGlue SDK v0.12. The launcher is a separate project (../launcher) that
 # installs the player's files and starts this program.
+#
+# Android: the same translated code is built as libmain.so, which SDLActivity loads
+# (the SDK's SDL_main runs the game). See docs/ANDROID-PORT.md.
 
 cmake_minimum_required(VERSION 3.25)
 project(earthworm_jim_hd VERSION 2.0.0 LANGUAGES CXX)
@@ -8,6 +11,10 @@ project(earthworm_jim_hd VERSION 2.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The Android SDK is built by the workflow into REXGLUE_ANDROID_DIR (its install prefix).
+if(ANDROID AND REXGLUE_ANDROID_DIR)
+  list(PREPEND CMAKE_PREFIX_PATH "${REXGLUE_ANDROID_DIR}")
+endif()
 find_package(rexglue 0.12.0 REQUIRED CONFIG)
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)
 
@@ -37,6 +44,13 @@ set(EWJ_HOST_SOURCES
     src/live_fix.cpp
     src/profile_fix.cpp
 )
+if(ANDROID)
+    # Touch pad state (JNI from GameActivity), the GPU probe, and the XInput hook that reads the pad.
+    list(APPEND EWJ_HOST_SOURCES
+        src/android/android_pad.cpp
+        src/android/android_jni.cpp
+        src/android/mali_probe.cpp)
+endif()
 add_library(earthworm_jim_hd_common OBJECT ${EWJ_HOST_SOURCES})
 rexglue_setup_host_library(earthworm_jim_hd_common)
 # SDL3 is the SDK's own (SDL3.dll / libSDL3.so ship with it): the achievement chime's sound on Linux, and hiding the
@@ -54,7 +68,13 @@ endif()
 target_compile_definitions(earthworm_jim_hd_common PRIVATE EWJ_VERSION="${PROJECT_VERSION}"
   EWJ_DEV_AIDS=$<CONFIG:RelWithDebInfo>)  # test aids (EWJ_DEV_INPUT, EWJ_DUMP_IMAGE) in test builds only
 
-if(WIN32)
+if(ANDROID)
+  # SDLActivity loads libmain.so and calls SDL_main in it (the SDK's windowed_app_main_sdl.cpp).
+  add_library(earthworm_jim_hd SHARED src/main.cpp)
+  set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME main)
+  # 16 KB pages: required on recent Android devices.
+  target_link_options(earthworm_jim_hd PRIVATE "-Wl,-z,max-page-size=16384")
+elseif(WIN32)
   add_executable(earthworm_jim_hd WIN32 src/main.cpp src/game.rc)
 else()
   add_executable(earthworm_jim_hd src/main.cpp)
@@ -62,11 +82,23 @@ else()
   set_target_properties(earthworm_jim_hd PROPERTIES BUILD_RPATH "$ORIGIN;$ORIGIN/lib" INSTALL_RPATH "$ORIGIN;$ORIGIN/lib")
 endif()
 # earthworm_jim_hd_game: the launcher is earthworm_jim_hd (launcher/CMakeLists.txt), the name players start.
-set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME earthworm_jim_hd_game)
-rexglue_setup_target(earthworm_jim_hd)
+if(NOT ANDROID)
+  set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME earthworm_jim_hd_game)
+endif()
+
+# GPU_PLUGINS puts the Xenos GPU backend next to the program. On Android it is the only backend: the
+# native renderer (nfsmw) is specific to that game, so Earthworm uses the generic Xenos path.
+if(ANDROID)
+  rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)
+else()
+  rexglue_setup_target(earthworm_jim_hd)
+endif()
 target_link_libraries(earthworm_jim_hd PRIVATE earthworm_jim_hd_common)
+if(ANDROID)
+  target_link_libraries(earthworm_jim_hd PRIVATE log vulkan)  # liblog and the NDK's Vulkan loader
+endif()
 target_compile_definitions(earthworm_jim_hd PRIVATE EWJ_VERSION="${PROJECT_VERSION}" EWJ_DEV_AIDS=$<CONFIG:RelWithDebInfo>)
-string(REPLACE "." "," _ewj_commas "${PROJECT_VERSION}")
 if(WIN32)
+  string(REPLACE "." "," _ewj_commas "${PROJECT_VERSION}")
   set_source_files_properties(src/game.rc PROPERTIES COMPILE_DEFINITIONS "EWJ_VERSION_COMMAS=${_ewj_commas},0")
 endif()

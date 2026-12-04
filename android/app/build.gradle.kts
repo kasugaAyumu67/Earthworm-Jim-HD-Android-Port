@@ -6,6 +6,11 @@ plugins {
 // Signing is optional: without these variables the release APK is unsigned.
 val keystorePath: String? = System.getenv("EWJ_KEYSTORE")
 
+// SDL3's Java side (org.libsdl.app.SDLActivity) comes from the ReXGlue SDK build: the folder
+// that contains org/libsdl/app. The workflow passes it with -Psdl.java.dir=...
+val sdlJavaDir: String = providers.gradleProperty("sdl.java.dir").orNull
+    ?: throw GradleException("Falta -Psdl.java.dir=<carpeta que contiene org/libsdl/app>")
+
 android {
     namespace = "com.ewj.hd"
     compileSdk = 35
@@ -15,7 +20,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = (System.getenv("EWJ_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("EWJ_VERSION_NAME") ?: "0.1.0"
+        versionName = System.getenv("EWJ_VERSION_NAME") ?: "2.0.0"
         // Mali Valhall (G52 and newer) and Immortalis devices. Mali Midgard (T-series)
         // has no Vulkan, so the game cannot run there.
         ndk { abiFilters += "arm64-v8a" }
@@ -40,6 +45,7 @@ android {
     }
 
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+    sourceSets["main"].java.srcDir(sdlJavaDir)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

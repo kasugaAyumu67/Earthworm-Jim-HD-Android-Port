@@ -1,26 +1,28 @@
 package com.ewj.hd
 
-import android.view.Surface
+import android.util.Log
 
-/** JNI bridge to the native port (libearthworm_jim_hd.so, built from ewj/ for Android). */
+/**
+ * Calls into libmain.so, the game (ewj/src/android/android_jni.cpp).
+ *
+ * The game library is loaded here as well as by SDLActivity: loading it does not
+ * start the game, and the GPU check needs it before SDLActivity runs the game.
+ */
 object NativeBridge {
-    private var loaded = false
-
-    fun load(): Boolean {
-        if (!loaded) loaded = runCatching { System.loadLibrary("earthworm_jim_hd") }.isSuccess
-        return loaded
+    private val loaded: Boolean by lazy {
+        runCatching { System.loadLibrary("main") }
+            .onFailure { Log.e("EWJ", "libmain.so not loaded", it) }
+            .isSuccess
     }
 
-    /**
-     * Sends the touch-controller state. [buttons] is an XINPUT_GAMEPAD bitmask.
-     * Sticks are -32767..32767 with +Y up.
-     */
+    /** Sends the touch controls' state: XInput button bits and sticks (-32767..32767, +Y up). */
     fun pad(buttons: Int, lx: Int, ly: Int) {
         if (loaded) setPad(buttons, 0, 0, lx, ly)
     }
 
-    @JvmStatic private external fun setPad(buttons: Int, lt: Int, rt: Int, lx: Int, ly: Int)
+    /** True when the GPU has the Vulkan features the renderer needs. */
+    fun probeGpu(): Boolean = loaded && probeGpuNative()
 
-    /** Starts the game on [surface], reading game files from [gameDir]. Not implemented yet. */
-    @JvmStatic external fun start(surface: Surface, gameDir: String): Boolean
+    @JvmStatic private external fun setPad(buttons: Int, lt: Int, rt: Int, lx: Int, ly: Int)
+    @JvmStatic private external fun probeGpuNative(): Boolean
 }
