@@ -331,3 +331,12 @@ Corrección:
 
 Coste: el codegen se repite en el build nativo (unos 24 s) aunque el caché del codegen acierte. Si molesta, se
 puede cachear `ewj/generated/default/codegen.build.stamp` y el `.d` del build.
+
+## ccache para el juego (build nativo)
+
+El build nativo del juego (`ewj/out/android`) usa ccache igual que el SDK: caché por id de ejecución con prefijo de
+restauración, guardado aunque falle, límite de 3 GB. Solo acelera las ejecuciones siguientes: la primera compila
+todo, y en la ejecución 18 el paso tardó más de 15 minutos en los últimos objetos de `earthworm_jim_hd_recomp.*.cpp`
+(de 260). Si ese tiempo sigue siendo el cuello de botella, el siguiente paso es revisar las unidades de traducción
+más grandes (el codegen avisó de una función de 1,7 MB que supera el límite por archivo) o bajar la optimización de
+los archivos generados.
