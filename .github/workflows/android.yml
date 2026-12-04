@@ -4,10 +4,13 @@
 # known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
 # sources come from the SDK build and are cached with it.
 #
-# Secrets (none of the game files are stored in git):
-#   EWJ_PACKAGE_URL      private URL of your own Xbox LIVE package (STFS "LIVE" file)
-#   EWJ_PACKAGE_TOKEN    token for that URL, if it needs one
-#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign
+# The APK job needs only default.xex (the game's executable, 26 MB), which the codegen reads.
+# It is downloaded from a secret URL (docs/PRIVATE-ASSETS.md). Neither the file nor its URL is in git.
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets):
+#   EWJ_XEX_URL          direct download URL of default.xex, private (it works as a credential)
+#   EWJ_XEX_TOKEN        optional: if the URL needs an Authorization header, its token
+#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign the APK
 name: Android APK
 
 on:
@@ -107,8 +110,52 @@ jobs:
     needs: sdk-android
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      # SHA-1 and size of default.xex 1.0.0.11 (README.md). They are fixed, so the cache key does not need the file.
+      XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
+      XEX_SIZE: "26726400"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+        run: |
+          test -n "$XEX_URL" || { echo "Falta el secreto EWJ_XEX_URL (URL de descarga de default.xex)"; exit 1; }
+          # Keeps the URL out of the logs even if a tool prints it.
+          echo "::add-mask::$XEX_URL"
+
+      - name: Restore the recompiled game (codegen output)
+        id: gencache
+        uses: actions/cache@v4
+        with:
+          # ewj/generated is the codegen output for this default.xex. The key covers the file (by its
+          # fixed SHA-1), the ReXGlue version and every file that changes codegen.
+          path: |
+            ewj/generated
+            ewj/assets/default.xex
+          key: codegen-${{ env.XEX_SHA1 }}-rexglue-${{ env.REXGLUE_VERSION }}-${{ hashFiles('ewj/earthworm_jim_hd_manifest.toml', 'ewj/overrides.toml', 'tools/patch_setjmp.cmake') }}
+
+      - name: Download default.xex (only on a cache miss)
+        if: steps.gencache.outputs.cache-hit != 'true'
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+          XEX_TOKEN: ${{ secrets.EWJ_XEX_TOKEN }}
+        run: |
+          echo "::add-mask::$XEX_URL"
+          mkdir -p ewj/assets
+          if [ -n "$XEX_TOKEN" ]; then
+            echo "::add-mask::$XEX_TOKEN"
+            curl -fsSL -H "Authorization: Bearer $XEX_TOKEN" -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada, mal copiada o el token no sirve (ver docs/PRIVATE-ASSETS.md)"; exit 1; }
+          else
+            curl -fsSL -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada o mal copiada (ver docs/PRIVATE-ASSETS.md)"; exit 1; }
+          fi
+          # Checked against the README (1.0.0.11): a wrong or incomplete file fails here, not in codegen.
+          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; rm -f ewj/assets/default.xex; exit 1; }
+          test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
+            || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; rm -f ewj/assets/default.xex; exit 1; }
 
       - name: Restore ReXGlue for Android
         id: sdkcache
@@ -123,48 +170,20 @@ jobs:
           test -f tools/rexglue-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
 
       - name: Download ReXGlue host tools (codegen runs on the Linux runner)
+        if: steps.gencache.outputs.cache-hit != 'true'
         run: |
           wget -q -O /tmp/rexglue-linux.zip \
             "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
           mkdir -p tools/rexglue && unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
           chmod +x $(find tools/rexglue -name rexglue -type f)
 
-      - name: Get your game package
-        env:
-          PACKAGE_URL: ${{ secrets.EWJ_PACKAGE_URL }}
-          PACKAGE_TOKEN: ${{ secrets.EWJ_PACKAGE_TOKEN }}
-        run: |
-          test -n "$PACKAGE_URL" || { echo "Falta el secreto EWJ_PACKAGE_URL"; exit 1; }
-          curl -fL -H "Authorization: Bearer $PACKAGE_TOKEN" -o /tmp/package.bin "$PACKAGE_URL"
-
-      - name: Hash the package
-        id: pkg
-        run: echo "sha=$(sha256sum /tmp/package.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the recompiled game (codegen output)
-        id: gencache
-        uses: actions/cache@v4
-        with:
-          # ewj/generated and ewj/assets are the codegen output for this package. The key covers the package,
-          # the ReXGlue version and every file that changes what codegen produces.
-          path: |
-            ewj/generated
-            ewj/assets/default.xex
-          key: codegen-${{ steps.pkg.outputs.sha }}-rexglue-${{ env.REXGLUE_VERSION }}-${{ hashFiles('ewj/earthworm_jim_hd_manifest.toml', 'ewj/overrides.toml', 'tools/patch_setjmp.cmake', 'tools/extract_stfs.ps1') }}
-
-      - name: Extract package and translate the game (codegen)
+      - name: Translate the game (codegen)
         if: steps.gencache.outputs.cache-hit != 'true'
-        shell: pwsh
         run: |
-          ./tools/extract_stfs.ps1 -Package /tmp/package.bin -OutDir game
-          New-Item -ItemType Directory -Force ewj/assets | Out-Null
-          Copy-Item game/default.xex ewj/assets/
-          $rexglue = (Get-ChildItem tools/rexglue -Recurse -Filter rexglue -File | Select-Object -First 1).FullName
-          Push-Location ewj
-          & $rexglue codegen earthworm_jim_hd_manifest.toml
-          if ($LASTEXITCODE -ne 0) { throw "codegen failed ($LASTEXITCODE)" }
+          rexglue=$(find tools/rexglue -name rexglue -type f | head -1)
+          cd ewj
+          "$PWD/../$rexglue" codegen earthworm_jim_hd_manifest.toml
           cmake -DGENERATED="$PWD/generated/default" -P ../tools/patch_setjmp.cmake
-          Pop-Location
 
       - uses: actions/setup-java@v4
         with:
