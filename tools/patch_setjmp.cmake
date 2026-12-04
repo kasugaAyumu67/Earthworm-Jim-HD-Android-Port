@@ -15,6 +15,12 @@
 #
 #   cmake -DGENERATED=<ewj/generated/default> -P tools/patch_setjmp.cmake
 
+# The "IN_LIST" test below needs policy CMP0057 (CMake 3.3+). Without it CMake uses the OLD
+# behavior and fails with "Unknown arguments" (failed in CI run 13).
+if(POLICY CMP0057)
+  cmake_policy(SET CMP0057 NEW)
+endif()
+
 if(NOT GENERATED)
   get_filename_component(GENERATED "${CMAKE_CURRENT_LIST_DIR}/../ewj/generated/default" ABSOLUTE)
 endif()

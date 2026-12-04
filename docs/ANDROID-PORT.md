@@ -220,3 +220,22 @@ Además se corrige lo que hacía recompilar el SDK en cada ejecución:
 
 Se valida con la copia: el YAML se parsea y la expresión de la raíz Java se comprueba sobre un árbol simulado.
 No se ha ejecutado en GitHub todavía.
+
+## Log de la decimotercera ejecución (APK, codegen)
+
+El SDK ya funciona en CI: el job `sdk-android` compila (835 instalaciones), guarda el caché de SDK y de ccache, y el
+job `apk` restaura `sdk-android/` sin recompilar. La clave de caché nueva se comprobó: el SDK se restauró
+con `rev2` en el mismo run.
+
+Fallo: `tools/patch_setjmp.cmake:37`, `if(_veneer IN_LIST _longjmp)`, con «Unknown arguments». El codegen
+(484 archivos escritos) termina bien; el fallo es el script posterior. `IN_LIST` en `if()` necesita la política
+CMP0057 en NEW; con el comportamiento antiguo CMake rechaza la línea. Corrección: `cmake_policy(SET CMP0057 NEW)`
+al inicio del script. Reproducido localmente con CMake 3.28.4 (el error exacto), y corregido con el mismo script
+(reescribe 2 sitios; una segunda pasada reescribe 0, así que sigue siendo idempotente). CMake 4.x no lo reproduce
+porque en 4.x esa política siempre es NEW.
+
+Otra advertencia del codegen, no bloqueante: «Function 0x836B1CE0 is 1766516 bytes, exceeds max_file_size_bytes
+(1048576)». Se genera igual; si el compilador tarda o falla con esa función, hay que partirla o subir el límite.
+
+Caché de codegen: se guarda solo al terminar con éxito (como el SDK). Como este run falló, la siguiente ejecución
+repetirá el codegen (24 s). La clave cambia porque `tools/patch_setjmp.cmake` forma parte de ella.
