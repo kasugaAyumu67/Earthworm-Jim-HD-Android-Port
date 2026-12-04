@@ -19,12 +19,6 @@ namespace rex::platform {
 namespace {
 thread_local Fiber* g_current_fiber = nullptr;
 
-std::unique_ptr<Fiber> MakeFiber() {
-  auto f = std::make_unique<Fiber>();
-  pthread_mutex_init(&f->mutex_, nullptr);
-  pthread_cond_init(&f->cond_, nullptr);
-  return f;
-}
 }  // namespace
 
 Fiber* Fiber::GetCurrent() {
@@ -32,7 +26,10 @@ Fiber* Fiber::GetCurrent() {
 }
 
 Fiber* Fiber::ConvertCurrentThread() {
-  auto f = MakeFiber();
+  // Initialized here, in a member: only members may reach the private mutex_ and cond_.
+  auto f = std::make_unique<Fiber>();
+  pthread_mutex_init(&f->mutex_, nullptr);
+  pthread_cond_init(&f->cond_, nullptr);
   f->is_thread_fiber_ = true;
   f->started_ = true;
   f->thread_ = pthread_self();
@@ -42,7 +39,9 @@ Fiber* Fiber::ConvertCurrentThread() {
 }
 
 Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
-  auto f = MakeFiber();
+  auto f = std::make_unique<Fiber>();
+  pthread_mutex_init(&f->mutex_, nullptr);
+  pthread_cond_init(&f->cond_, nullptr);
   f->entry_ = entry;
   f->arg_ = arg;
   f->stack_size_ = stack_size;

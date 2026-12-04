@@ -114,3 +114,11 @@ Cambios en esta iteración, basados en el port de NFSMW Android Evolved (`docs/p
 2. Importar el ZIP de la carpeta del juego (`default.xex` + `data*.dat`).
 3. Pulsar Jugar. En logcat, buscar `MALI_PROBE` (Vulkan, descriptor indexing, 4 sets) y `libmain`.
 4. Si el probe falla, la app lo dice; no insistir sin ese dato.
+
+## Log de la cuarta ejecución (SDK, fallo en fiber_posix.cpp)
+
+`fiber_posix.cpp:24-25`: `MakeFiber()` (en un espacio de nombres anónimo) inicializaba `mutex_` y `cond_`,
+que son privados de `Fiber`; el compilador lo rechaza. Corregido en `sdk-overrides/src/base/fiber_posix.cpp`:
+cada método que crea un fiber (`Create`, `ConvertCurrentThread`) inicializa sus propios miembros.
+`patches/rexglue-0.12-android-fibers.patch` contiene la misma función y está obsoleto: el workflow usa
+`sdk-overrides/`, no el parche. Retirar o regenerar el parche antes de usarlo como referencia.
