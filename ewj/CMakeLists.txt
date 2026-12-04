@@ -32,6 +32,13 @@ if(REXGLUE_HOST_CODEGEN)
   endforeach()
   set_target_properties(rex::rexglue PROPERTIES IMPORTED_LOCATION "${REXGLUE_HOST_CODEGEN}")
 endif()
+# Android: the generated game code is compiled at this optimization level (SDK option REXGLUE_RECOMP_OPTIMIZATION).
+# At -O2 the CI runner did not finish the last generated units in 28 minutes (CI run 19, canceled). -O1 compiles
+# much faster and the game runs slower. Set EWJ_ANDROID_RECOMP_OPTIMIZATION to O2 to go back to the SDK default.
+set(EWJ_ANDROID_RECOMP_OPTIMIZATION O1 CACHE STRING "Optimization of the generated game code on Android (O0-O3)")
+if(ANDROID)
+  set(REXGLUE_RECOMP_OPTIMIZATION "${EWJ_ANDROID_RECOMP_OPTIMIZATION}")
+endif()
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)
 
 # setjmp/longjmp are only called through long-branch veneers, which codegen does

@@ -340,3 +340,18 @@ todo, y en la ejecución 18 el paso tardó más de 15 minutos en los últimos ob
 (de 260). Si ese tiempo sigue siendo el cuello de botella, el siguiente paso es revisar las unidades de traducción
 más grandes (el codegen avisó de una función de 1,7 MB que supera el límite por archivo) o bajar la optimización de
 los archivos generados.
+
+## Log de la decimoctava ejecución (APK, build nativo del juego: cancelada)
+
+El build nativo llegó al objeto 257 de 260 a las 03:56:29 y luego no avanzó hasta que se canceló a las 04:24:38.
+Los 238 archivos `earthworm_jim_hd_recomp.N.cpp` (N = 0 a 237) terminaron todos. Quedan tres unidades sin terminar, y
+el log no dice cuáles: `earthworm_jim_hd_init.cpp` y `earthworm_jim_hd_register.cpp` son las candidatas más probables,
+porque son generadas y grandes. El codegen avisó de una función de 1,7 MB que supera el límite por archivo.
+
+Corrección: en Android el código generado se compila con `REXGLUE_RECOMP_OPTIMIZATION=O1` (variable
+`EWJ_ANDROID_RECOMP_OPTIMIZATION` en `ewj/CMakeLists.txt`). Se comprobó con la función real de la SDK que, en Release,
+las opciones resuelven a `-O1`. Compila mucho más rápido y el juego corre más lento. Para volver a `O2`, cambiar esa
+variable.
+
+Pendiente: confirmar en la siguiente ejecución el tiempo del paso y de cada unidad; si sigue siendo lento, mirar
+primero `earthworm_jim_hd_register.cpp`.
