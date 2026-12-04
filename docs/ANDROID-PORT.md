@@ -122,3 +122,18 @@ que son privados de `Fiber`; el compilador lo rechaza. Corregido en `sdk-overrid
 cada método que crea un fiber (`Create`, `ConvertCurrentThread`) inicializa sus propios miembros.
 `patches/rexglue-0.12-android-fibers.patch` contiene la misma función y está obsoleto: el workflow usa
 `sdk-overrides/`, no el parche. Retirar o regenerar el parche antes de usarlo como referencia.
+
+## Log de la quinta ejecución (SDK, memory_posix.cpp)
+
+La corrección de fiber_posix.cpp funcionó: el build avanza hasta `memory_posix.cpp` y falla en tres puntos:
+
+- `rex::GetAndroidAPILevel` no está declarada para Android en v0.12.0 (reNut tiene la misma laguna, con
+  `GetAndroidApiLevel` en su capa de compatibilidad).
+- Dos parámetros no usados (`path`, `access`); con `-Werror` son errores.
+
+No hay copia exacta de `memory_posix.cpp` de v0.12 en el espacio de trabajo, así que no se parchea el archivo.
+En su lugar, `sdk-overrides/include/rex/android_compat.h` se fuerza con `-include` en el build del SDK
+(solo para Android): declara `rex::GetAndroidAPILevel()` con `android_get_device_api_level()` y desactiva
+`-Wunused-parameter` en esa unidad de traducción. El juego no usa esta cabecera.
+Si aparecen más símbolos ausentes, añadirlos a este mismo archivo; si aparecen errores que una cabecera no
+puede resolver, hará falta una copia exacta del archivo de v0.12 para hacer un parche de verdad.

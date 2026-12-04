@@ -86,11 +86,14 @@ jobs:
         # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
         # toolchain and the Vulkan Android surface. Expect to adjust flags on the first run.
         run: |
+          # android_compat.h (sdk-overrides/include/rex) is forced into every SDK file: it declares
+          # what v0.12 lacks on Android and silences unused-parameter errors (see its header).
           cmake -S rexglue-sdk -B sdk-build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
             -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
 
