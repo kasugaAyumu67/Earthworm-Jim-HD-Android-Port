@@ -1,6 +1,5 @@
 package com.ewj.hd
 
-import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
@@ -40,16 +39,8 @@ class GameActivity : SDLActivity() {
         hideSystemBars()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        if (!NativeBridge.probeGpu()) {
-            AlertDialog.Builder(this)
-                .setTitle("GPU no compatible")
-                .setMessage("Earthworm Jim HD necesita Vulkan 1.1 con descriptor indexing (por ejemplo " +
-                    "Mali-G52 o posterior con su driver actual). Consulta MALI_PROBE en logcat.")
-                .setPositiveButton("Salir") { _, _ -> finish() }
-                .setCancelable(false)
-                .show()
-            return
-        }
+        // The Vulkan probe (NativeBridge.probeGpu) is not called here: it crashed with SIGSEGV
+        // inside RunMaliProbe on a Xiaomi device. ReXGlue reports GPU problems itself.
 
         pad = TouchControls(this) { buttons, lx, ly -> NativeBridge.pad(buttons, lx, ly) }
         addContentView(pad, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
