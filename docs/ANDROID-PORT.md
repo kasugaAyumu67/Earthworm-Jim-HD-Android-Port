@@ -145,3 +145,10 @@ no usados ya no aparecen. Queda `BuildSHMName` (función estática solo usada en
 La cabecera desactiva también `-Wunused-function`, `-Wunused-variable`, `-Wunused-const-variable` y
 `-Wunused-private-field` para las unidades de traducción del SDK en Android: son avisos de código muerto
 por ramas de otras plataformas, no fallos. Sigue siendo solo para el build de Android.
+
+## Log de la séptima ejecución (SDK, threading_posix.cpp)
+
+`memory_posix.cpp` pasa. Falla `threading_posix.cpp:74`: incluye `rex/main_android.h`, que v0.12.0 no distribuye
+(el mismo hueco que señaló reNut). En nfsmw, la copia del mismo SDK no incluye esa cabecera y el hilo compila.
+Se añade `sdk-overrides/include/rex/main_android.h` vacía: el punto de entrada de Android es `SDL_main`, no esa
+cabecera. Si el compilador reporta un símbolo que faltaba en ella, se declara ahí.
