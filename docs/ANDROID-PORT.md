@@ -385,3 +385,28 @@ Pendiente, en orden: (1) confirmar que el build nativo termina y el tiempo por o
 `libmain.so` y las librerías del SDK; (3) arranque hasta el título en el dispositivo; (4) mapear qué botones usa el juego
 (`B` y `Start` siguen sin confirmar); (5) rendimiento de Xenos; (6) `ReturnToLauncherTick` en Android (con
 `from_launcher` desactivado no hace nada, hay que verificarlo).
+
+## Cambio posterior: código generado en -O0 para Android (prueba)
+
+La corrida con `register.cpp` en -O0 seguía sin avanzar (en el log, el build nativo llevaba más de 30 minutos
+parado tras el objeto 257). Para separar la causa del optimizador de otra cosa, el código generado de Android
+se compila en **-O0** por defecto (`EWJ_ANDROID_RECOMP_OPTIMIZATION`).
+
+- Si el build termina en minutos: el optimizador era el problema. Después se sube a O1 archivo a archivo.
+- Si sigue sin avanzar en -O0: no es el optimizador. Hace falta el log con `-v` (cada comando se imprime al empezar)
+  para ver qué objeto se queda sin terminar.
+
+## Ejecución del 5 de diciembre (APK, -O1, cancelada tras 34 minutos)
+
+Esta corrida se lanzó con el zip anterior: las banderas del log siguen siendo `-O1` (el último `-O` de cada objeto),
+así que **no probó** el cambio a `-O0`. Lo que muestra el log:
+
+- 257 de 260 objetos arrancaron entre 19:48 y 19:53. Casi todos terminan en segundos, algunos por caché de ccache (que
+  reproduce los avisos sin compilar de nuevo y no imprime nada más).
+- `earthworm_jim_hd_register.cpp` **nunca arrancó**. La hipótesis anterior sobre ese archivo no se sostiene para esta corrida.
+- Los últimos arranques (`recomp.230` a `recomp.237`, entre 19:53:31 y 19:53:40) son los que no terminaron: con `-v` no
+  se puede saber cuál de ellos se quedó, porque los que terminan en silencio no imprimen línea.
+
+Cambio para la siguiente corrida: `tools/android/timed_cc.sh` envuelve al compilador (con ccache dentro). Registra inicio
+y fin de cada objeto con su duración y falla con el nombre del objeto si pasa de `EWJ_CC_LIMIT` segundos (25 minutos por
+defecto). El log dirá qué objeto se queda y cuánto tardan los demás.

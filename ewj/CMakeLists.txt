@@ -35,7 +35,10 @@ endif()
 # Android: the generated game code is compiled at this optimization level (SDK option REXGLUE_RECOMP_OPTIMIZATION).
 # At -O2 the CI runner did not finish the last generated units in 28 minutes (CI run 19, canceled). -O1 compiles
 # much faster and the game runs slower. Set EWJ_ANDROID_RECOMP_OPTIMIZATION to O2 to go back to the SDK default.
-set(EWJ_ANDROID_RECOMP_OPTIMIZATION O1 CACHE STRING "Optimization of the generated game code on Android (O0-O3)")
+# O0 by default while the build is being brought up: at O1 the CI runner never finished the last generated units
+# (CI logs of 2026-12-04: 257 of 260 objects, then nothing for 57 minutes). O0 compiles in minutes. The game runs
+# slower; once the APK builds, move back to O1 per file for the units that compile fast enough.
+set(EWJ_ANDROID_RECOMP_OPTIMIZATION O0 CACHE STRING "Optimization of the generated game code on Android (O0-O3)")
 if(ANDROID)
   set(REXGLUE_RECOMP_OPTIMIZATION "${EWJ_ANDROID_RECOMP_OPTIMIZATION}")
 endif()
