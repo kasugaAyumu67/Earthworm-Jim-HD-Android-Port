@@ -299,6 +299,11 @@ jobs:
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)" -- -v
           ccache -s
           test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
+          # SDLActivity calls SDL_main in libmain.so. Without it the app opens and closes at once (status 0).
+          nm_tool="$(find "${{ steps.ndk.outputs.ndk-path }}" -name llvm-nm -path '*linux-x86_64/bin*' 2>/dev/null | head -1)"
+          test -n "$nm_tool" || nm_tool=llvm-nm
+          "$nm_tool" -D --defined-only ewj/out/android/libmain.so | grep -q ' T SDL_main$' \
+            || { echo "libmain.so no exporta SDL_main: la app se cerraría al pulsar Jugar"; exit 1; }
           JNI=android/app/src/main/jniLibs/$ABI
           mkdir -p "$JNI"
           cp ewj/out/android/libmain.so "$JNI"/

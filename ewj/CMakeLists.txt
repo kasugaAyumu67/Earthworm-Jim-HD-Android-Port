@@ -114,7 +114,7 @@ target_compile_definitions(earthworm_jim_hd_common PRIVATE EWJ_VERSION="${PROJEC
   EWJ_DEV_AIDS=$<CONFIG:RelWithDebInfo>)  # test aids (EWJ_DEV_INPUT, EWJ_DUMP_IMAGE) in test builds only
 
 if(ANDROID)
-  # SDLActivity loads libmain.so and calls SDL_main in it (the SDK's windowed_app_main_sdl.cpp).
+  # SDLActivity loads libmain.so and calls SDL_main in it: src/main.cpp defines it (the SDK v0.12.0 has no Android SDL_main).
   add_library(earthworm_jim_hd SHARED src/main.cpp)
   set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME main)
   # 16 KB pages: required on recent Android devices.

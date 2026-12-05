@@ -148,3 +148,12 @@ class EarthwormJimHdApp : public rex::app::TitleApp {
 };
 
 REX_TITLE_APP(EarthwormJimHdApp)
+
+#if defined(__ANDROID__)
+// SDLActivity runs SDL_main from libmain.so. REX_TITLE_APP defines a plain main, and the SDK v0.12.0 has no Android
+// SDL_main file, so SDL found nothing and the activity closed with status 0 ("Couldn't find function SDL_main in
+// library libmain.so", CI logcat of 2026-12-05). This forwards SDL's call to that main.
+extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
+  return main(argc, argv);
+}
+#endif

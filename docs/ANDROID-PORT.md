@@ -492,3 +492,30 @@ solo aparecen en logcat, con las etiquetas `AndroidRuntime`, `EWJ`, `SDL` y `rex
 1. Mapeo de memoria del invitado (4 GiB virtuales más 4 GiB físicos). Es el riesgo 3 de la lista de arriba, sin tocar.
 2. Inicialización de Xenos/Vulkan en el dispositivo (no hay probe de GPU: se quitó porque crasheaba).
 3. Arranque de `SDL_main` en `libmain.so`.
+
+## Crash al pulsar Jugar: no era un crash, SDL no encontraba SDL_main (logcat del 5 de diciembre)
+
+El logcat (`ewj-logcat.txt`, UTF-16, pid 14498) muestra la secuencia exacta:
+
+```
+SDL : Running main function SDL_main from library .../lib/arm64/libmain.so
+SDL : nativeRunMain(): Couldn't find function SDL_main in library .../lib/arm64/libmain.so
+SDL : Finished main function
+SDL : activity finished
+com.ewj.hd: System.exit called, status: 0
+```
+
+La app no llegó a ejecutar el juego: `SDLActivity` busca la función `SDL_main` en `libmain.so`, no la encuentra,
+termina la actividad y el proceso sale con código 0. Para el usuario parece un crash al pulsar Jugar.
+
+Causa: `REX_TITLE_APP` (SDK v0.12.0, `include/rex/app/title_app.h`) define `main`, no `SDL_main`. La documentación de
+este port decía que `SDL_main` lo aportaba `windowed_app_main_sdl.cpp` del SDK; **ese archivo no existe en el tag v0.12.0**.
+
+Arreglo:
+
+- `ewj/src/main.cpp` define `SDL_main` (solo en Android), que reenvía a `main`.
+- El workflow comprueba con `llvm-nm -D --defined-only` que `libmain.so` exporta `SDL_main`, y falla el build si no.
+
+Otras líneas del logcat que **no** son el crash: `NullPointerException` en `deliverResultsIfNeeded` (resultado del
+selector de archivos de MIUI; la importación funcionó porque el botón Jugar se habilitó), y los avisos de `libc`/`avc`
+de Xiaomi.
