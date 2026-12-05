@@ -27,7 +27,7 @@ class GameActivity : SDLActivity() {
     private lateinit var pad: TouchControls
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val appRoot = File(filesDir, "ewj").apply { mkdirs() }
+        val appRoot = EwjPaths.appRoot(this).apply { mkdirs() }
         try {
             // Settings, logs and the shader cache stay in the app's folder (the SDK reads this at startup).
             Os.setenv("REX_APP_FOLDER", appRoot.absolutePath, true)
@@ -59,12 +59,12 @@ class GameActivity : SDLActivity() {
     }
 
     /**
-     * Arguments for the SDK, read by SDL before the game starts. --game_data_root is the folder the
-     * importer fills (LauncherActivity); --app.root is the settings and saves folder.
+     * Arguments for the SDK, read by SDL before the game starts. --app.root is the app's folder; the
+     * game is in <app.root>/game, where the importer put it (EwjPaths). The PC launcher passes only
+     * --app.root too, so this is the same layout.
      */
     override fun getArguments(): Array<String> = arrayOf(
-        "--app.root=" + File(filesDir, "ewj").absolutePath,
-        "--game_data_root=" + File(filesDir, "game").absolutePath,
+        "--app.root=" + EwjPaths.appRoot(this).absolutePath,
         "--present_letterbox=true",
     )
 

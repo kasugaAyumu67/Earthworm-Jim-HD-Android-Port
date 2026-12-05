@@ -20,7 +20,7 @@ import java.io.File
  * (no storage permission needed), then press Jugar.
  */
 class LauncherActivity : Activity() {
-    private val gameDir by lazy { File(filesDir, "game") }
+    private val gameDir by lazy { EwjPaths.gameDir(this) }
     private lateinit var status: TextView
     private lateinit var bar: ProgressBar
     private lateinit var importButton: Button
@@ -29,6 +29,7 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        EwjPaths.migrateOldInstall(this)
         val m = dp(16f).toInt()
 
         status = TextView(this).apply {

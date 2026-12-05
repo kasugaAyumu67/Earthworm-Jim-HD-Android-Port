@@ -88,6 +88,7 @@ class EarthwormJimHdApp : public rex::app::TitleApp {
     std::error_code ec;
     const std::filesystem::path xex = game / "default.xex";
     if (game.empty() || !std::filesystem::exists(xex, ec)) {
+      REXLOG_WARN("EWJ: no default.xex at '{}' (title.game_root)", xex.string());
       Refuse(kExitNoGameFiles, "Game files needed",
              "Earthworm Jim HD needs your own copy of the game. Start it from its launcher and install your Xbox "
              "Live Arcade package there.");

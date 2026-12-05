@@ -519,3 +519,28 @@ Arreglo:
 Otras líneas del logcat que **no** son el crash: `NullPointerException` en `deliverResultsIfNeeded` (resultado del
 selector de archivos de MIUI; la importación funcionó porque el botón Jugar se habilitó), y los avisos de `libc`/`avc`
 de Xiaomi.
+
+## Cierre al pulsar Jugar tras importar: la ruta del juego (Android)
+
+Con el `SDL_main` ya corregido, la app seguía cerrándose al pulsar Jugar. Causa encontrada leyendo el código
+(sin logcat nuevo):
+
+- El importador dejaba el juego en `files/game`, pero la app pasaba `--app.root=files/ewj`.
+- El juego busca `default.xex` en `<app.root>/game` (la disposición del lanzador de PC: `app.root` es la carpeta
+  del juego y los datos van en `game/`). Como no lo encontraba, `OnInit` llama a `Refuse(4)` y el proceso sale.
+- `--game_data_root` no lo lee ningún código actual del repositorio; solo aparecía en comentarios.
+
+Cambios:
+
+- `android/.../EwjPaths.kt`: una sola ruta. `appRoot = files/ewj`, `gameDir = files/ewj/game`.
+- `LauncherActivity` e importador usan `EwjPaths.gameDir`. Una instalación antigua en `files/game` se mueve sola la
+  primera vez.
+- `GameActivity` pasa solo `--app.root` y `--present_letterbox=true`.
+- `ewj/src/main.cpp`: si falta `default.xex`, el log indica la ruta buscada (`no default.xex at '...'`).
+
+Comprobación pendiente (no se ha compilado ni ejecutado): tras instalar, la app debe mostrar «Juego instalado»; si
+vuelve a cerrarse, `adb logcat` debe mostrar una de estas líneas:
+
+- `no default.xex at '...'`: el SDK no toma `title.game_root` de `app.root`; hay que fijarlo con el nombre de ajuste
+  que use el SDK.
+- Cualquier otra: es un fallo posterior (memoria, Vulkan, arranque del juego) y se busca con el log completo.
