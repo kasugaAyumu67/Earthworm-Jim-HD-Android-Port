@@ -530,24 +530,24 @@ Se creyó que `--game_data_root` no lo leía el SDK y que `title.game_root` sal�
 Por eso el argumento es obligatorio en Android. Se restaura, apuntando a `EwjPaths.gameDir()` (`files/ewj/game`).
 La causa del cierre sigue sin confirmarse: hace falta el logcat del fallo (ver la siguiente sección del registro).
 
-## Compilación de diagnóstico con HWAddressSanitizer (crash al arrancar)
+## Diagnóstico de corrupción de heap: GWP-ASan (no HWASan)
 
-El crash de la ejecución del 5 de diciembre es corrupción de heap antes de `main` (un puntero liberado con un byte
-extra en la parte alta, en `CLIArgList::Parse`). Para ver quién escribe fuera de sitio:
+El crash de arranque es corrupción de heap antes de `main` (un puntero liberado con un byte extra en la parte alta,
+en `CLIArgList::Parse`). HWASan no sirve en este dispositivo: el runtime de HWASan, cargado desde el APK, falla en
+su propio `__hwasan_init` (SIGSEGV en scudo, `fault addr 0x280`, ejecución del 5 de diciembre). Además, con
+`-fsanitize=hwaddress` el SDK no enlaza (su FFmpeg NEON).
 
-1. En GitHub, Actions → **Android APK (HWASan diagnosis)** → Run workflow. Solo se ejecuta a mano; no publica nada.
-2. Descarga el artefacto `ewj-android-apk-hwasan` e instálalo (es depurable, con el runtime de HWASan dentro).
-3. Importa el ZIP del juego, pulsa Jugar y, cuando se cierre, ejecuta:
+Se usa **GWP-ASan**, el detector de heap de Android que funciona en builds de producción: `android:gwpAsanMode="always"`
+en el manifiesto (solo en la variante de diagnóstico, `EWJ_GWP_ASAN=1`). Detecta desbordamientos y usos tras liberar
+en las asignaciones que muestrea. Es el mismo APK que la build normal, así que reutiliza su caché del SDK.
+
+1. En GitHub, Actions → **Android APK (GWP-ASan diagnosis)** → Run workflow (solo manual).
+2. Descarga `ewj-android-apk-gwpasan` e instálalo.
+3. Importa el ZIP del juego, pulsa Jugar, cuando se cierre ejecuta:
    ```
-   adb logcat -d > hwasan-logcat.txt
+   adb logcat -c
+   adb logcat -d > gwpasan-logcat.txt
    ```
-4. Busca `HWAddressSanitizer` en el log. El primer reporte es la escritura incorrecta: su stack trace indica el
-   archivo y la línea. Pásame ese bloque.
+4. Busca `GWP-ASan` en el log (en PowerShell: `Select-String -Path gwpasan-logcat.txt -Pattern "GWP-ASan" -Context 0,40`).
 
-Qué instrumenta: solo el código del juego (`EWJ_ANDROID_HWASAN=ON` en `ewj/CMakeLists.txt`). El SDK no: con
-`-fsanitize=hwaddress` su FFmpeg (ensamblador NEON) no enlaza (`ld.lld: R_AARCH64_ADR_PREL_PG_HI21 out of range`,
-ejecución de diagnóstico del 5 de diciembre). Por eso usa la caché del SDK de la build normal. Las cachés del
-juego son propias (`ccache-game-hwasan-*`).
-
-Limitación: las escrituras que hace el código del SDK no están instrumentadas. Si el reporte apunta a una llamada
-del SDK, el siguiente paso es instrumentar el SDK sin FFmpeg (excluyendo `thirdparty/`).
+GWP-ASan muestrea, así que puede que haga falta repetir el arranque varias veces hasta que lo detecte.

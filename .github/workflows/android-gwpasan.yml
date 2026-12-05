@@ -1,0 +1,366 @@
+# DIAGNOSIS BUILD: the release APK with GWP-ASan on (android:gwpAsanMode="always").
+# Manual only (workflow_dispatch). Read logcat for "GWP-ASan". HWASan was dropped: its runtime crashes at load on release devices.
+# The release workflow is android.yml.
+#
+# Status: the SDK job works; the APK job was stuck in the native build (see docs/ANDROID-PORT.md, last log).
+# See docs/ANDROID-PORT.md for the log of the runs so far and the known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
+# sources come from the SDK build and are cached with it.
+#
+# Caching (why the SDK is not rebuilt on every run):
+#   - sdk-android/ (the SDK install, with the SDL Java sources) is cached under a key made of the SDK
+#     version, NDK, API, STL, SDK_CACHE_REV and the hash of sdk-overrides/ and tools/android/. Editing this
+#     workflow file does NOT change the key. Bump SDK_CACHE_REV by hand when the SDK steps below change
+#     in a way the hashed files do not show.
+#   - .ccache/ keeps compiled objects between runs, so an SDK rebuild (after an overrides change, or after
+#     a failed run) only compiles what changed. It is saved even when the job fails.
+#   - The job that uses the SDK (apk) restores the same key; it never builds the SDK itself.
+#
+# The APK job needs only default.xex (the game's executable, 26 MB), which the codegen reads.
+# It is downloaded from a secret URL (docs/PRIVATE-ASSETS.md). Neither the file nor its URL is in git.
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets):
+#   EWJ_XEX_URL          direct download URL of default.xex, private (it works as a credential)
+#   EWJ_XEX_TOKEN        optional: if the URL needs an Authorization header, its token
+#   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign the APK
+name: Android APK (GWP-ASan diagnosis)
+
+on:
+  workflow_dispatch:   # manual only: this build is for diagnosis, never for a release
+
+permissions:
+  contents: read
+
+env:
+  REXGLUE_VERSION: "0.12.0"
+  NDK_VERSION: "r29"   # NDK r27c ships Clang 18; ReXGlue v0.12 needs Clang 20+ (CMakeLists.txt:116)
+  ANDROID_API: "33"    # bionic has backtrace() from API 33 (crash_posix.cpp)
+  ABI: "arm64-v8a"
+  # The SDK and the game must use the same C++ runtime.
+  ANDROID_STL: "c++_shared"
+  # Manual revision of the SDK build (see the header). Bump it when the SDK steps change.
+  SDK_CACHE_REV: "2"
+  # Diagnosis variant: the SAME SDK and game as the release build, with GWP-ASan on in the manifest.
+  EWJ_GWP_ASAN: "1"
+
+jobs:
+  sdk-android:
+    name: Build ReXGlue SDK for Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # This repo (patches are read from sdk-overrides/ at the workspace root).
+      - uses: actions/checkout@v4
+
+      # Looked up first, so a hit skips the SDK checkout (with its submodules) and the whole build.
+      # The post-job save runs only if this job succeeds: a complete, verified SDK is the only thing cached.
+      - name: Restore ReXGlue for Android from the cache
+        id: sdkcache
+        uses: actions/cache@v4
+        with:
+          path: sdk-android
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+
+      - name: Check out ReXGlue sources
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # The SDK goes in a subfolder; clean: false keeps this repo's files in place.
+        uses: actions/checkout@v4
+        with:
+          repository: rexglue/rexglue-sdk
+          ref: v${{ env.REXGLUE_VERSION }}
+          submodules: recursive
+          path: rexglue-sdk
+          clean: false
+
+      - name: Install NDK
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+
+      - name: Install build tools
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
+
+      - name: Patch SDK for Android (X11/Wayland are desktop-only)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # src/gpu/CMakeLists.txt requires x11-xcb and wayland-client on every non-Windows,
+        # non-Apple platform. Android has neither; its Vulkan surface is VK_KHR_android_surface.
+        # The pattern must exist: a silent no-op would fail later, in a less clear place.
+        run: |
+          f=rexglue-sdk/src/gpu/CMakeLists.txt
+          grep -q 'if (NOT WIN32 AND NOT APPLE)' "$f" || { echo "Patrón no encontrado en $f (¿cambió el SDK?)"; exit 1; }
+          sed -i 's/if (NOT WIN32 AND NOT APPLE)/if (NOT WIN32 AND NOT APPLE AND NOT ANDROID)/' "$f"
+          grep -n "NOT ANDROID" "$f"
+
+      - name: Overlay Android files onto the SDK
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # sdk-overrides/ holds complete copies of the SDK files changed for Android (made against the
+        # v0.12.0 tag). Copied over the checkout, so no diff has to apply cleanly.
+        run: |
+          test -d "$GITHUB_WORKSPACE/sdk-overrides" || { echo "Falta la carpeta sdk-overrides/ en la raíz del repo"; exit 1; }
+          cp -rv "$GITHUB_WORKSPACE/sdk-overrides/." rexglue-sdk/
+
+      - name: Fix the current_thread name in threading_posix.cpp (Android path)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # v0.12.0 names current_thread where its variable is g_current_thread (an Android-only path that
+        # was never compiled). The two lines are checked before editing: if the SDK text changes, this
+        # step fails instead of editing the wrong line. rex::copy_truncating is supplied by android_compat.h.
+        run: |
+          f=rexglue-sdk/src/base/threading_posix.cpp
+          grep -q '&& current_thread) {' "$f" || { echo "No está 'current_thread' en $f"; exit 1; }
+          sed -i 's/&& current_thread) {/\&\& g_current_thread) {/' "$f"
+          sed -i 's/^    current_thread->GetCondition()/    g_current_thread->GetCondition()/' "$f"
+          grep -n "g_current_thread" "$f" | head
+
+      - name: Create empty pthread and rt link stubs (bionic has them in libc)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+
+      - name: Restore the compiler cache (ccache)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # Keyed by run id, so every run saves what it compiled; restore-keys picks the latest one.
+        # save-always: a failed run still leaves its finished objects for the next one.
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-android-gwpasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-android-gwpasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-
+          save-always: true
+
+      - name: Build ReXGlue for Android
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # Upstream has no Android preset (checked at v0.12.0): this configures with the NDK
+        # toolchain and the Vulkan Android surface. Expect to adjust flags on the first run.
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: "2G"
+        run: |
+          # android_compat.h (sdk-overrides/include/rex) is forced into every SDK file: it declares
+          # what v0.12 lacks on Android and silences unused-parameter errors (see its header).
+          cmake -S rexglue-sdk -B sdk-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DANDROID_STL=$ANDROID_STL \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
+            -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
+          cmake --build sdk-build --target install -j "$(nproc)"
+          ccache -s
+
+      - name: Export SDL3 Java sources and check the SDL library
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        # SDLActivity (the Java half of SDL3) is needed by the app, but it is not in the install tree:
+        # it is copied next to the SDK so the APK job, which has no SDK source, can use it.
+        run: |
+          f=$(find rexglue-sdk -path '*org/libsdl/app/SDLActivity.java' | head -1)
+          test -n "$f" || { echo "No se encuentra SDLActivity.java en el SDK (¿submódulo SDL3 sin descargar?)"; exit 1; }
+          # SDLActivity.java sits at <java root>/org/libsdl/app/: the java root is three levels above its
+          # folder. $f is a file, so it cannot be the base of realpath (that made the copy take all of /).
+          javaroot=$(realpath "$(dirname "$f")/../../..")
+          test -f "$javaroot/org/libsdl/app/SDLActivity.java" || { echo "Raíz Java de SDL mal calculada: $javaroot"; exit 1; }
+          mkdir -p sdk-android/sdl-java
+          cp -r "$javaroot/." sdk-android/sdl-java/
+          test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java
+          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK"; exit 1; }
+
+  apk:
+    needs: sdk-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # SHA-1 and size of default.xex 1.0.0.11 (README.md). They are fixed, so the cache key does not need the file.
+      XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
+      XEX_SIZE: "26726400"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+        run: |
+          test -n "$XEX_URL" || { echo "Falta el secreto EWJ_XEX_URL (URL de descarga de default.xex)"; exit 1; }
+          # Keeps the URL out of the logs even if a tool prints it.
+          echo "::add-mask::$XEX_URL"
+
+      - name: Restore the recompiled game (codegen output)
+        id: gencache
+        uses: actions/cache@v4
+        with:
+          # ewj/generated is the codegen output for this default.xex. The key covers the file (by its
+          # fixed SHA-1), the ReXGlue version and every file that changes codegen.
+          path: |
+            ewj/generated
+            ewj/assets/default.xex
+          key: codegen-${{ env.XEX_SHA1 }}-rexglue-${{ env.REXGLUE_VERSION }}-${{ hashFiles('ewj/earthworm_jim_hd_manifest.toml', 'ewj/overrides.toml', 'tools/patch_setjmp.cmake') }}
+
+      - name: Download default.xex (only on a cache miss)
+        if: steps.gencache.outputs.cache-hit != 'true'
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+          XEX_TOKEN: ${{ secrets.EWJ_XEX_TOKEN }}
+        run: |
+          echo "::add-mask::$XEX_URL"
+          mkdir -p ewj/assets
+          if [ -n "$XEX_TOKEN" ]; then
+            echo "::add-mask::$XEX_TOKEN"
+            curl -fsSL -H "Authorization: Bearer $XEX_TOKEN" -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada, mal copiada o el token no sirve (ver docs/PRIVATE-ASSETS.md)"; exit 1; }
+          else
+            curl -fsSL -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada o mal copiada (ver docs/PRIVATE-ASSETS.md)"; exit 1; }
+          fi
+          # Checked against the README (1.0.0.11): a wrong or incomplete file fails here, not in codegen.
+          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; rm -f ewj/assets/default.xex; exit 1; }
+          test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
+            || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; rm -f ewj/assets/default.xex; exit 1; }
+
+      - name: Restore ReXGlue for Android
+        id: sdkcache
+        uses: actions/cache/restore@v4
+        with:
+          # Same path and key expression as the sdk-android job: the two must stay identical.
+          path: sdk-android
+          fail-on-cache-miss: true
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+
+      - name: Check the restored SDK
+        run: |
+          test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java || { echo "Falta el Java de SDL en el SDK guardado"; exit 1; }
+
+      - name: Download ReXGlue host tools (codegen runs on the Linux runner)
+        # Always: the native build runs codegen again (its stamp is not cached), and it needs this tool.
+        run: |
+          wget -q -O /tmp/rexglue-linux.zip \
+            "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
+          mkdir -p tools/rexglue && unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
+          chmod +x $(find tools/rexglue -name rexglue -type f)
+
+      - name: Translate the game (codegen)
+        if: steps.gencache.outputs.cache-hit != 'true'
+        run: |
+          rexglue=$(find tools/rexglue -name rexglue -type f | head -1)
+          cd ewj
+          "$PWD/../$rexglue" codegen earthworm_jim_hd_manifest.toml
+          cmake -DGENERATED="$PWD/generated/default" -P ../tools/patch_setjmp.cmake
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Restore the compiler cache for the game (ccache)
+        # Keyed by run id, so each run saves what it compiled; restore-keys picks the latest one.
+        # The save is a separate step with if: always() below (the save-always input of actions/cache
+        # is deprecated and does not save reliably), so a run that times out still keeps its finished objects.
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache-game
+          key: ccache-game-gwpasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-game-gwpasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-
+
+      - name: Build the native library (libmain.so)
+        # Fails after 90 minutes instead of running until the job is cancelled (CI log: 57 minutes stuck on one unit).
+        timeout-minutes: 90
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache-game
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: "3G"
+        run: |
+          bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
+          host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
+          test -x "$host_rexglue" || { echo "Falta la herramienta de codegen del host: $host_rexglue"; exit 1; }
+          cmake -S ewj -B ewj/out/android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API \
+            -DANDROID_STL=$ANDROID_STL \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DREXGLUE_ANDROID_DIR=$PWD/sdk-android \
+            -DREXGLUE_HOST_CODEGEN="$host_rexglue" \
+            -DCMAKE_C_COMPILER_LAUNCHER="bash;$PWD/tools/ci/timed_cc.sh;ccache" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="bash;$PWD/tools/ci/timed_cc.sh;ccache" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
+          # -- -v: Ninja prints each command when it STARTS, so a unit that never finishes is visible in the log.
+          cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)" -- -v
+          ccache -s
+          test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
+          # SDLActivity calls SDL_main in libmain.so. Without it the app opens and closes at once (status 0).
+          nm_tool="$(find "${{ steps.ndk.outputs.ndk-path }}" -name llvm-nm -path '*linux-x86_64/bin*' 2>/dev/null | head -1)"
+          test -n "$nm_tool" || nm_tool=llvm-nm
+          "$nm_tool" -D --defined-only ewj/out/android/libmain.so | grep -q ' T SDL_main$' \
+            || { echo "libmain.so no exporta SDL_main: la app se cerraría al pulsar Jugar"; exit 1; }
+          JNI=android/app/src/main/jniLibs/$ABI
+          mkdir -p "$JNI"
+          cp ewj/out/android/libmain.so "$JNI"/
+          # The SDK's shared libraries (SDL3, rexruntime, the GPU plugin) and the C++ runtime.
+          find sdk-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
+          cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
+          test -f "$JNI/libSDL3.so" || { echo "Falta libSDL3.so en el APK"; exit 1; }
+          ls -la "$JNI"
+
+      - name: Save the compiler cache for the game (ccache)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache-game
+          key: ccache-game-gwpasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
+
+      - name: Build the APK (signed)
+        env:
+          EWJ_KEYSTORE_B64: ${{ secrets.EWJ_KEYSTORE_B64 }}
+          EWJ_KEYSTORE_PASSWORD: ${{ secrets.EWJ_KEYSTORE_PASSWORD }}
+          EWJ_KEY_ALIAS: ${{ secrets.EWJ_KEY_ALIAS }}
+          EWJ_KEY_PASSWORD: ${{ secrets.EWJ_KEY_PASSWORD }}
+        run: |
+          # The APK is always signed. With the secrets set (a key you keep), updates install over earlier builds.
+          # Without them, a temporary key is made for this run: the APK installs, but a later build made with
+          # another temporary key will not install over it (see docs/ANDROID-PORT.md, "Firma").
+          if [ -n "$EWJ_KEYSTORE_B64" ]; then
+            echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+            export EWJ_KEY_ALIAS="${EWJ_KEY_ALIAS:?falta el secreto EWJ_KEY_ALIAS}"
+            export EWJ_KEYSTORE_PASSWORD="${EWJ_KEYSTORE_PASSWORD:?falta el secreto EWJ_KEYSTORE_PASSWORD}"
+            export EWJ_KEY_PASSWORD="${EWJ_KEY_PASSWORD:?falta el secreto EWJ_KEY_PASSWORD}"
+            echo "::notice::Firmando con el keystore de los secretos"
+          else
+            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+            export EWJ_KEYSTORE_PASSWORD="ewj-ci-$(date +%s)"
+            export EWJ_KEY_PASSWORD="$EWJ_KEYSTORE_PASSWORD"
+            export EWJ_KEY_ALIAS="ewj"
+            keytool -genkeypair -keystore "$EWJ_KEYSTORE" -storepass "$EWJ_KEYSTORE_PASSWORD" \
+              -keypass "$EWJ_KEY_PASSWORD" -alias "$EWJ_KEY_ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Earthworm Jim HD CI" >/dev/null
+            echo "::warning::Sin secretos de firma: se firma con una clave temporal de esta ejecución. Configura EWJ_KEYSTORE_B64 para que las actualizaciones se instalen encima."
+          fi
+          gradle -p android --no-daemon -Psdl.java.dir="$PWD/sdk-android/sdl-java" assembleRelease
+
+      - name: Verify the APK signature
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          test -n "$apk" || { echo "No hay APK"; exit 1; }
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          test -n "$apksigner" || { echo "No se encontró apksigner"; exit 1; }
+          "$apksigner" verify --print-certs "$apk" || { echo "El APK no está firmado"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ewj-android-apk-gwpasan
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

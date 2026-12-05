@@ -13,6 +13,10 @@ val sdlJavaDir: String = providers.gradleProperty("sdl.java.dir").orNull
 
 android {
     namespace = "com.ewj.hd"
+
+    // GWP-ASan (Android's sampled heap checker, works on release builds): "always" in the diagnosis
+    // build (android-gwpasan.yml, EWJ_GWP_ASAN=1), the platform default otherwise.
+    manifestPlaceholders["gwpAsanMode"] = if (System.getenv("EWJ_GWP_ASAN") == "1") "always" else "default"
     compileSdk = 35
 
     defaultConfig {
@@ -40,8 +44,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // The HWASan diagnosis build (EWJ_HWASAN=1, android-hwasan.yml) must be debuggable to load the runtime.
-            isDebuggable = System.getenv("EWJ_HWASAN") == "1"
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
         }
     }
