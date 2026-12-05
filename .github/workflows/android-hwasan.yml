@@ -39,9 +39,10 @@ env:
   ANDROID_STL: "c++_shared"
   # Manual revision of the SDK build (see the header). Bump it when the SDK steps change.
   SDK_CACHE_REV: "2"
-  # Diagnosis variant: the game is debuggable and HWASan-instrumented (ewj/CMakeLists.txt, build.gradle.kts).
+  # Diagnosis variant: only the game is HWASan-instrumented (ewj/CMakeLists.txt) and the APK is debuggable
+  # (build.gradle.kts). The SDK is NOT instrumented: with -fsanitize=hwaddress its FFmpeg NEON objects fail to
+  # link (ld.lld: R_AARCH64_ADR_PREL_PG_HI21 out of range, CI run 2026-12-05). So the SDK uses the release key.
   EWJ_HWASAN: "1"
-  HWASAN_FLAGS: "-fsanitize=hwaddress -fno-omit-frame-pointer"
 
 jobs:
   sdk-android:
@@ -59,7 +60,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: sdk-android
-          key: rexglue-android-hwasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
 
       - name: Check out ReXGlue sources
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -148,10 +149,9 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_C_FLAGS="$HWASAN_FLAGS" \
-            -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h $HWASAN_FLAGS" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs $HWASAN_FLAGS" \
-            -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs $HWASAN_FLAGS" \
+            -DCMAKE_CXX_FLAGS="-include $PWD/rexglue-sdk/include/rex/android_compat.h" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build --target install -j "$(nproc)"
           ccache -s
@@ -230,7 +230,7 @@ jobs:
           # Same path and key expression as the sdk-android job: the two must stay identical.
           path: sdk-android
           fail-on-cache-miss: true
-          key: rexglue-android-hwasan-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
 
       - name: Check the restored SDK
         run: |

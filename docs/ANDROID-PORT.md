@@ -544,5 +544,10 @@ extra en la parte alta, en `CLIArgList::Parse`). Para ver quién escribe fuera d
 4. Busca `HWAddressSanitizer` en el log. El primer reporte es la escritura incorrecta: su stack trace indica el
    archivo y la línea. Pásame ese bloque.
 
-Qué instrumenta: el código del juego (`EWJ_ANDROID_HWASAN=ON` en `ewj/CMakeLists.txt`) y el SDK (flags en el
-workflow). Las cachés de esta variante son propias (`*-hwasan-*`), así que no afecta al APK normal.
+Qué instrumenta: solo el código del juego (`EWJ_ANDROID_HWASAN=ON` en `ewj/CMakeLists.txt`). El SDK no: con
+`-fsanitize=hwaddress` su FFmpeg (ensamblador NEON) no enlaza (`ld.lld: R_AARCH64_ADR_PREL_PG_HI21 out of range`,
+ejecución de diagnóstico del 5 de diciembre). Por eso usa la caché del SDK de la build normal. Las cachés del
+juego son propias (`ccache-game-hwasan-*`).
+
+Limitación: las escrituras que hace el código del SDK no están instrumentadas. Si el reporte apunta a una llamada
+del SDK, el siguiente paso es instrumentar el SDK sin FFmpeg (excluyendo `thirdparty/`).
