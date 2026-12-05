@@ -520,27 +520,29 @@ Otras líneas del logcat que **no** son el crash: `NullPointerException` en `del
 selector de archivos de MIUI; la importación funcionó porque el botón Jugar se habilitó), y los avisos de `libc`/`avc`
 de Xiaomi.
 
-## Cierre al pulsar Jugar tras importar: la ruta del juego (Android)
+## Cierre al pulsar Jugar tras importar: corrección incorrecta (retirada)
 
-Con el `SDL_main` ya corregido, la app seguía cerrándose al pulsar Jugar. Causa encontrada leyendo el código
-(sin logcat nuevo):
+Se creyó que `--game_data_root` no lo leía el SDK y que `title.game_root` salía de `app.root`. Ambas cosas eran falsas:
 
-- El importador dejaba el juego en `files/game`, pero la app pasaba `--app.root=files/ewj`.
-- El juego busca `default.xex` en `<app.root>/game` (la disposición del lanzador de PC: `app.root` es la carpeta
-  del juego y los datos van en `game/`). Como no lo encontraba, `OnInit` llama a `Refuse(4)` y el proceso sale.
-- `--game_data_root` no lo lee ningún código actual del repositorio; solo aparecía en comentarios.
+- `src/app/command_line.cpp` (SDK v0.12.0) mapea `--game_data_root` a `title.game_root`.
+- `title.game_root` no tiene valor por defecto (`include/rex/kernel/title_paths.h`): no se deriva de `app.root`.
 
-Cambios:
+Por eso el argumento es obligatorio en Android. Se restaura, apuntando a `EwjPaths.gameDir()` (`files/ewj/game`).
+La causa del cierre sigue sin confirmarse: hace falta el logcat del fallo (ver la siguiente sección del registro).
 
-- `android/.../EwjPaths.kt`: una sola ruta. `appRoot = files/ewj`, `gameDir = files/ewj/game`.
-- `LauncherActivity` e importador usan `EwjPaths.gameDir`. Una instalación antigua en `files/game` se mueve sola la
-  primera vez.
-- `GameActivity` pasa solo `--app.root` y `--present_letterbox=true`.
-- `ewj/src/main.cpp`: si falta `default.xex`, el log indica la ruta buscada (`no default.xex at '...'`).
+## Compilación de diagnóstico con HWAddressSanitizer (crash al arrancar)
 
-Comprobación pendiente (no se ha compilado ni ejecutado): tras instalar, la app debe mostrar «Juego instalado»; si
-vuelve a cerrarse, `adb logcat` debe mostrar una de estas líneas:
+El crash de la ejecución del 5 de diciembre es corrupción de heap antes de `main` (un puntero liberado con un byte
+extra en la parte alta, en `CLIArgList::Parse`). Para ver quién escribe fuera de sitio:
 
-- `no default.xex at '...'`: el SDK no toma `title.game_root` de `app.root`; hay que fijarlo con el nombre de ajuste
-  que use el SDK.
-- Cualquier otra: es un fallo posterior (memoria, Vulkan, arranque del juego) y se busca con el log completo.
+1. En GitHub, Actions → **Android APK (HWASan diagnosis)** → Run workflow. Solo se ejecuta a mano; no publica nada.
+2. Descarga el artefacto `ewj-android-apk-hwasan` e instálalo (es depurable, con el runtime de HWASan dentro).
+3. Importa el ZIP del juego, pulsa Jugar y, cuando se cierre, ejecuta:
+   ```
+   adb logcat -d > hwasan-logcat.txt
+   ```
+4. Busca `HWAddressSanitizer` en el log. El primer reporte es la escritura incorrecta: su stack trace indica el
+   archivo y la línea. Pásame ese bloque.
+
+Qué instrumenta: el código del juego (`EWJ_ANDROID_HWASAN=ON` en `ewj/CMakeLists.txt`) y el SDK (flags en el
+workflow). Las cachés de esta variante son propias (`*-hwasan-*`), así que no afecta al APK normal.

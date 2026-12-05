@@ -11,6 +11,16 @@ project(earthworm_jim_hd VERSION 2.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Diagnosis build (Android only, workflow android-hwasan.yml): HWAddressSanitizer instruments the game's code
+# so a bad heap write stops at the write, with its stack, instead of crashing later in an allocator (the
+# release crash of CI run 2026-12-05: a corrupt pointer freed in CLIArgList::Parse). Off for the release.
+option(EWJ_ANDROID_HWASAN "Build the Android game with HWAddressSanitizer (diagnosis only)" OFF)
+if(ANDROID AND EWJ_ANDROID_HWASAN)
+  add_compile_options(-fsanitize=hwaddress -fno-omit-frame-pointer -g1)
+  add_link_options(-fsanitize=hwaddress)
+  message(STATUS "EWJ: HWAddressSanitizer on (diagnosis build)")
+endif()
+
 # The Android SDK is built by the workflow into REXGLUE_ANDROID_DIR (its install prefix).
 # A cross toolchain may limit find_package to its own root path, and then CMAKE_PREFIX_PATH does not reach
 # the prefix (CI run 14 failed this way). The prefix is therefore also a root path, so every package under it

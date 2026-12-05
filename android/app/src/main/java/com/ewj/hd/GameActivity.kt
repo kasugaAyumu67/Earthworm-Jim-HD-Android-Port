@@ -59,12 +59,13 @@ class GameActivity : SDLActivity() {
     }
 
     /**
-     * Arguments for the SDK, read by SDL before the game starts. --app.root is the app's folder; the
-     * game is in <app.root>/game, where the importer put it (EwjPaths). The PC launcher passes only
-     * --app.root too, so this is the same layout.
+     * Arguments for the SDK, read by SDL before the game starts. --game_data_root (title.game_root in the SDK,
+     * command_line.cpp) is the folder with default.xex; the SDK has no default for it, so it must be given.
+     * --app.root is the settings and saves folder.
      */
     override fun getArguments(): Array<String> = arrayOf(
         "--app.root=" + EwjPaths.appRoot(this).absolutePath,
+        "--game_data_root=" + EwjPaths.gameDir(this).absolutePath,
         "--present_letterbox=true",
     )
 

@@ -40,6 +40,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // The HWASan diagnosis build (EWJ_HWASAN=1, android-hwasan.yml) must be debuggable to load the runtime.
+            isDebuggable = System.getenv("EWJ_HWASAN") == "1"
             if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
         }
     }
