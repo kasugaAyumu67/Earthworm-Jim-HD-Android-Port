@@ -62,6 +62,16 @@ add_custom_command(
     APPEND
     COMMAND ${CMAKE_COMMAND} "-DGENERATED=${CMAKE_CURRENT_SOURCE_DIR}/generated/default"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/../tools/patch_setjmp.cmake")
+# Android: the registration unit is one function with one call per game function, which clang compiles in
+# quadratic time (CI: over 25 minutes for earthworm_jim_hd_register.cpp). split_register.py moves the calls into
+# chunks; it runs after every codegen, like the setjmp patch, and is idempotent.
+if(ANDROID)
+  add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
+    APPEND
+    COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../tools/ci/split_register.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/earthworm_jim_hd_register.cpp")
+endif()
 
 # Hooks and host code. OBJECT, never STATIC: an archive drops the strong hook
 # symbols because the generated code already defines the weak ones.

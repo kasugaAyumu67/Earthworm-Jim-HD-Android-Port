@@ -431,3 +431,32 @@ Siguientes pasos:
 2. Según el resultado: si el tiempo está en el front end, el archivo tiene un patrón concreto que partir o reescribir en
    el codegen. Si está en el back end, la función gigante (el aviso de 1.766.516 bytes) es el candidato.
 3. Mover `timed_cc.sh` a `tools/ci/` (fuera de `tools/android/`), porque el hash de la caché del SDK incluye esa carpeta.
+
+## Arreglo de register.cpp (partir la función de registro)
+
+Causa, según el código del SDK v0.12.0 (`resources/templates/codegen/register_cpp.inja`): `<proyecto>_register.cpp`
+es **una sola función**, `<proyecto>_RegisterFunctions`, con una línea `registrar->SetFunction(dirección, nombre)` por cada
+función del juego. Con clang 18 en `-O0` (medido en esta sesión, un archivo sintético con el mismo formato):
+
+| llamadas en una función | tiempo |
+|---|---|
+| 58.000 | 4,5 s |
+| 117.000 | 18 s |
+| 234.000 | 72 s |
+
+Cada duplicación multiplica el tiempo por unos 4. Partido en trozos de 2.000 llamadas, 117.000 llamadas tardan 2,3 s.
+Por eso el archivo real, que no terminó en 25 minutos, es la causa del bloqueo.
+
+Arreglo: `tools/ci/split_register.py`, ejecutado en `ewj/CMakeLists.txt` después de cada codegen (igual que el parche de
+setjmp), solo para Android. Reparte las llamadas en funciones `static` de 2.000 y deja la función pública como una lista
+de llamadas a ellas. Comprobaciones:
+
+- Mismas llamadas `SetFunction`, en el mismo orden (comparado con `diff` sobre un archivo de muestra).
+- El resultado compila con clang 18.
+- Es idempotente: si el archivo ya está partido, no hace nada. Si la estructura no es la que genera ReXGlue, el script
+  falla con un mensaje en lugar de adivinar.
+
+Lo que **no** está comprobado: el archivo real del juego (no está en el sandbox). Si el build sigue sin terminar, el
+temporizador por objeto dirá cuál es el siguiente cuello de botella.
+
+El job `diagnose-register` se ha eliminado: su pregunta ya la responde el arreglo.
