@@ -460,3 +460,35 @@ Lo que **no** está comprobado: el archivo real del juego (no está en el sandbo
 temporizador por objeto dirá cuál es el siguiente cuello de botella.
 
 El job `diagnose-register` se ha eliminado: su pregunta ya la responde el arreglo.
+
+## Icono, firma y registro de errores
+
+**Icono.** `android/app/src/main/res/mipmap-*/ic_launcher.png` y `ic_launcher_round.png` (48 a 192 px) salen de
+`jim.jpeg` (512×512). El redondo lleva máscara circular. El manifiesto usa `@mipmap/ic_launcher` y `roundIcon`.
+La imagen lleva logotipos de Xbox Live Arcade: conviene confirmar que puedes distribuirla así.
+
+**Firma.** El APK sale siempre firmado (`assembleRelease` con las variables `EWJ_KEYSTORE*`, `EWJ_KEY_*`), y el
+workflow comprueba la firma con `apksigner verify`.
+
+- Con los secretos `EWJ_KEYSTORE_B64`, `EWJ_KEYSTORE_PASSWORD`, `EWJ_KEY_ALIAS`, `EWJ_KEY_PASSWORD`, firma con tu
+  keystore. Es lo que necesitas para que cada versión se instale encima de la anterior.
+- Sin ellos, crea una clave temporal en cada ejecución. El APK se instala, pero una versión firmada con otra clave
+  temporal no se instala encima. Lo avisa un `::warning::` en el log.
+
+Para crear el keystore una vez (en tu PC, con JDK 17):
+
+```
+keytool -genkeypair -keystore ewj-release.jks -alias ewj -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 ewj-release.jks    # el resultado va en el secreto EWJ_KEYSTORE_B64
+```
+
+Guarda `ewj-release.jks` y las contraseñas en un sitio seguro: si pierdes la clave, no podrás actualizar la app.
+
+**Registro de errores.** `EwjApplication` guarda en `files/last-crash.txt` cualquier excepción de Java no capturada.
+`LauncherActivity` muestra su inicio al abrirse. Los crashes nativos (SIGSEGV dentro de `libmain.so`) no pasan por ahí:
+solo aparecen en logcat, con las etiquetas `AndroidRuntime`, `EWJ`, `SDL` y `rex`.
+
+**Crash al pulsar Jugar tras importar.** No se ha podido identificar sin el log. Sospechas, por orden:
+1. Mapeo de memoria del invitado (4 GiB virtuales más 4 GiB físicos). Es el riesgo 3 de la lista de arriba, sin tocar.
+2. Inicialización de Xenos/Vulkan en el dispositivo (no hay probe de GPU: se quitó porque crasheaba).
+3. Arranque de `SDL_main` en `libmain.so`.

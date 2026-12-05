@@ -4,7 +4,10 @@
     <uses-feature android:name="android.hardware.vulkan.version" android:required="false" />
 
     <application
+        android:name=".EwjApplication"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Earthworm Jim HD"
         android:theme="@style/Theme.EWJ">
         <activity

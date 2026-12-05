@@ -75,6 +75,7 @@ class LauncherActivity : Activity() {
         }
         setContentView(root)
         refresh()
+        CrashLog.lastSummary(this)?.let { status.text = "$it\n\n${status.text}" }
     }
 
     private fun refresh() {

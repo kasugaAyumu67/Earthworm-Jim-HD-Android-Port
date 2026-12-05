@@ -315,18 +315,42 @@ jobs:
           path: .ccache-game
           key: ccache-game-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
 
-      - name: Build the APK
+      - name: Build the APK (signed)
         env:
           EWJ_KEYSTORE_B64: ${{ secrets.EWJ_KEYSTORE_B64 }}
           EWJ_KEYSTORE_PASSWORD: ${{ secrets.EWJ_KEYSTORE_PASSWORD }}
           EWJ_KEY_ALIAS: ${{ secrets.EWJ_KEY_ALIAS }}
           EWJ_KEY_PASSWORD: ${{ secrets.EWJ_KEY_PASSWORD }}
         run: |
+          # The APK is always signed. With the secrets set (a key you keep), updates install over earlier builds.
+          # Without them, a temporary key is made for this run: the APK installs, but a later build made with
+          # another temporary key will not install over it (see docs/ANDROID-PORT.md, "Firma").
           if [ -n "$EWJ_KEYSTORE_B64" ]; then
             echo "$EWJ_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+            export EWJ_KEY_ALIAS="${EWJ_KEY_ALIAS:?falta el secreto EWJ_KEY_ALIAS}"
+            export EWJ_KEYSTORE_PASSWORD="${EWJ_KEYSTORE_PASSWORD:?falta el secreto EWJ_KEYSTORE_PASSWORD}"
+            export EWJ_KEY_PASSWORD="${EWJ_KEY_PASSWORD:?falta el secreto EWJ_KEY_PASSWORD}"
+            echo "::notice::Firmando con el keystore de los secretos"
+          else
+            export EWJ_KEYSTORE="$RUNNER_TEMP/release.jks"
+            export EWJ_KEYSTORE_PASSWORD="ewj-ci-$(date +%s)"
+            export EWJ_KEY_PASSWORD="$EWJ_KEYSTORE_PASSWORD"
+            export EWJ_KEY_ALIAS="ewj"
+            keytool -genkeypair -keystore "$EWJ_KEYSTORE" -storepass "$EWJ_KEYSTORE_PASSWORD" \
+              -keypass "$EWJ_KEY_PASSWORD" -alias "$EWJ_KEY_ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Earthworm Jim HD CI" >/dev/null
+            echo "::warning::Sin secretos de firma: se firma con una clave temporal de esta ejecución. Configura EWJ_KEYSTORE_B64 para que las actualizaciones se instalen encima."
           fi
           gradle -p android --no-daemon -Psdl.java.dir="$PWD/sdk-android/sdl-java" assembleRelease
+
+      - name: Verify the APK signature
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          test -n "$apk" || { echo "No hay APK"; exit 1; }
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          test -n "$apksigner" || { echo "No se encontró apksigner"; exit 1; }
+          "$apksigner" verify --print-certs "$apk" || { echo "El APK no está firmado"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
