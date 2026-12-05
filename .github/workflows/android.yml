@@ -168,6 +168,71 @@ jobs:
           test -f sdk-android/sdl-java/org/libsdl/app/SDLActivity.java
           find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK"; exit 1; }
 
+  # Diagnostic only: measures the one unit that never finishes (tools/ci/diagnose_register.sh). It uploads numbers
+  # and timer reports, not the generated code (that is derived from the player's own game).
+  diagnose-register:
+    name: Diagnose register.cpp
+    needs: sdk-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
+      XEX_SIZE: "26726400"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download default.xex
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+          XEX_TOKEN: ${{ secrets.EWJ_XEX_TOKEN }}
+        run: |
+          test -n "$XEX_URL" || { echo "Falta el secreto EWJ_XEX_URL"; exit 1; }
+          echo "::add-mask::$XEX_URL"
+          mkdir -p ewj/assets
+          if [ -n "$XEX_TOKEN" ]; then echo "::add-mask::$XEX_TOKEN"; H=(-H "Authorization: Bearer $XEX_TOKEN"); else H=(); fi
+          curl -fsSL "${H[@]}" -o ewj/assets/default.xex "$XEX_URL" || { echo "Descarga de default.xex fallida"; exit 1; }
+          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño incorrecto"; exit 1; }
+          test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" || { echo "SHA-1 incorrecto"; exit 1; }
+
+      - name: Restore ReXGlue for Android
+        uses: actions/cache/restore@v4
+        with:
+          path: sdk-android
+          fail-on-cache-miss: true
+          key: rexglue-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-stl-${{ env.ANDROID_STL }}-rev${{ env.SDK_CACHE_REV }}-${{ hashFiles('sdk-overrides/**', 'tools/android/**') }}
+
+      - name: Download ReXGlue host tools
+        run: |
+          wget -q -O /tmp/rexglue-linux.zip \
+            "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
+          mkdir -p tools/rexglue && unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
+          chmod +x $(find tools/rexglue -name rexglue -type f)
+
+      - name: Translate the game (codegen)
+        run: |
+          rexglue=$(find tools/rexglue -name rexglue -type f | head -1)
+          cd ewj
+          "$PWD/../$rexglue" codegen earthworm_jim_hd_manifest.toml
+
+      - name: Install NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+
+      - name: Diagnose register.cpp (front end, then full compile with timers)
+        timeout-minutes: 40
+        env:
+          NDK_PATH: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash tools/ci/diagnose_register.sh "$PWD/sdk-android" "$PWD/ewj/generated/default" "$PWD/diag"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: register-diagnosis
+          path: diag/
+          if-no-files-found: warn
+
   apk:
     needs: sdk-android
     runs-on: ubuntu-24.04
@@ -292,8 +357,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DREXGLUE_ANDROID_DIR=$PWD/sdk-android \
             -DREXGLUE_HOST_CODEGEN="$host_rexglue" \
-            -DCMAKE_C_COMPILER_LAUNCHER="bash;$PWD/tools/android/timed_cc.sh;ccache" \
-            -DCMAKE_CXX_COMPILER_LAUNCHER="bash;$PWD/tools/android/timed_cc.sh;ccache" \
+            -DCMAKE_C_COMPILER_LAUNCHER="bash;$PWD/tools/ci/timed_cc.sh;ccache" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="bash;$PWD/tools/ci/timed_cc.sh;ccache" \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
           # -- -v: Ninja prints each command when it STARTS, so a unit that never finishes is visible in the log.
           cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)" -- -v

@@ -410,3 +410,24 @@ así que **no probó** el cambio a `-O0`. Lo que muestra el log:
 Cambio para la siguiente corrida: `tools/android/timed_cc.sh` envuelve al compilador (con ccache dentro). Registra inicio
 y fin de cada objeto con su duración y falla con el nombre del objeto si pasa de `EWJ_CC_LIMIT` segundos (25 minutos por
 defecto). El log dirá qué objeto se queda y cuánto tardan los demás.
+
+## Ejecución del 5 de diciembre, 21:05 (con temporizador por objeto, código generado en -O0)
+
+Primera corrida con `tools/…/timed_cc.sh` y con `-O0` activo (242 objetos con `-O0` en el log):
+
+- Terminaron 257 objetos. El build completo, sin `register.cpp`, tarda unos 4 minutos (el objeto más lento de
+  `recomp.N` tardó 15 s; `main.cpp` 11 s).
+- **`earthworm_jim_hd_register.cpp` superó el límite de 1501 s (25 minutos) incluso en `-O0`.** Es el único objeto
+  bloqueado. Así que el optimizador no es la causa: el tiempo está en el front end (análisis sintáctico y semántico) o
+  en la generación de código de ese archivo concreto.
+- Por eso el límite de 25 minutos por objeto ya ha cumplido su función: el build falla con el nombre del objeto en
+  lugar de quedarse colgado.
+
+Siguientes pasos:
+
+1. `tools/ci/diagnose_register.sh` (job `diagnose-register`): mide el archivo sin generar código (`-fsyntax-only`), luego
+   compila con `-ftime-report`. Sube a un artefacto **solo métricas y tiempos**, nunca el código generado (es derivado del
+   juego del jugador).
+2. Según el resultado: si el tiempo está en el front end, el archivo tiene un patrón concreto que partir o reescribir en
+   el codegen. Si está en el back end, la función gigante (el aviso de 1.766.516 bytes) es el candidato.
+3. Mover `timed_cc.sh` a `tools/ci/` (fuera de `tools/android/`), porque el hash de la caché del SDK incluye esa carpeta.
