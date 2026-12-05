@@ -13,14 +13,13 @@ val sdlJavaDir: String = providers.gradleProperty("sdl.java.dir").orNull
 
 android {
     namespace = "com.ewj.hd"
-
-    // GWP-ASan (Android's sampled heap checker, works on release builds): "always" in the diagnosis
-    // build (android-gwpasan.yml, EWJ_GWP_ASAN=1), the platform default otherwise.
-    manifestPlaceholders["gwpAsanMode"] = if (System.getenv("EWJ_GWP_ASAN") == "1") "always" else "default"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.ewj.hd"
+        // GWP-ASan (Android's sampled heap checker, works on release builds): "always" in the diagnosis
+        // build (android-gwpasan.yml, EWJ_GWP_ASAN=1), the platform default otherwise.
+        manifestPlaceholders["gwpAsanMode"] = if (System.getenv("EWJ_GWP_ASAN") == "1") "always" else "default"
         minSdk = 29
         targetSdk = 35
         versionCode = (System.getenv("EWJ_VERSION_CODE") ?: "1").toInt()
