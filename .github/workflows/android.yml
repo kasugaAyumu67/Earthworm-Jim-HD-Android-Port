@@ -295,7 +295,8 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs"
-          cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)"
+          # -- -v: Ninja prints each command when it STARTS, so a unit that never finishes is visible in the log.
+          cmake --build ewj/out/android --target earthworm_jim_hd -j "$(nproc)" -- -v
           ccache -s
           test -f ewj/out/android/libmain.so || { echo "No se generó libmain.so"; exit 1; }
           JNI=android/app/src/main/jniLibs/$ABI
