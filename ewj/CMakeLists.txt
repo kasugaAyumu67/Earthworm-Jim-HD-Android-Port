@@ -41,6 +41,15 @@ if(ANDROID)
 endif()
 rexglue_project(earthworm_jim_hd OUTPUT_DIR generated/default)
 
+# Android: earthworm_jim_hd_register.cpp did not finish in the CI runner in 57 minutes at -O1 (CI log, run of 2026-12-04:
+# 257 of 260 objects done, and register.cpp never reported). It registers the game's functions and tables, so -O0 costs
+# almost nothing at run time, and the compile takes minutes instead of over an hour. COMPILE_OPTIONS come after the
+# target's -O1, so this -O0 is the one clang uses.
+if(ANDROID AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/earthworm_jim_hd_register.cpp")
+  set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/generated/default/earthworm_jim_hd_register.cpp"
+    PROPERTIES COMPILE_OPTIONS "-O0")
+endif()
+
 # setjmp/longjmp are only called through long-branch veneers, which codegen does
 # not see through: tools/patch_setjmp.cmake rewrites those calls after every
 # codegen (NOTES.md). setup.ps1 runs it; this runs it in the build's codegen step

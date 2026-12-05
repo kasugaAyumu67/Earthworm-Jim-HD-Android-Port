@@ -1,7 +1,7 @@
 # Android APK, built entirely in GitHub Actions.
 #
-# Status: the SDK job is being brought up run by run. See docs/ANDROID-PORT.md for the log of the runs so
-# far and the known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
+# Status: the SDK job works; the APK job was stuck in the native build (see docs/ANDROID-PORT.md, last log).
+# See docs/ANDROID-PORT.md for the log of the runs so far and the known failure points. The game library is libmain.so (SDLActivity loads it); the SDL3 Java
 # sources come from the SDK build and are cached with it.
 #
 # Caching (why the SDK is not rebuilt on every run):
@@ -171,7 +171,7 @@ jobs:
   apk:
     needs: sdk-android
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 120
     env:
       # SHA-1 and size of default.xex 1.0.0.11 (README.md). They are fixed, so the cache key does not need the file.
       XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
@@ -264,16 +264,18 @@ jobs:
 
       - name: Restore the compiler cache for the game (ccache)
         # Keyed by run id, so each run saves what it compiled; restore-keys picks the latest one.
-        # save-always: a failed or slow run still leaves its finished objects for the next one.
-        uses: actions/cache@v4
+        # The save is a separate step with if: always() below (the save-always input of actions/cache
+        # is deprecated and does not save reliably), so a run that times out still keeps its finished objects.
+        uses: actions/cache/restore@v4
         with:
           path: .ccache-game
           key: ccache-game-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
           restore-keys: |
             ccache-game-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-
-          save-always: true
 
       - name: Build the native library (libmain.so)
+        # Fails after 90 minutes instead of running until the job is cancelled (CI log: 57 minutes stuck on one unit).
+        timeout-minutes: 90
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache-game
           CCACHE_BASEDIR: ${{ github.workspace }}
@@ -304,6 +306,13 @@ jobs:
           cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
           test -f "$JNI/libSDL3.so" || { echo "Falta libSDL3.so en el APK"; exit 1; }
           ls -la "$JNI"
+
+      - name: Save the compiler cache for the game (ccache)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache-game
+          key: ccache-game-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-${{ github.run_id }}
 
       - name: Build the APK
         env:

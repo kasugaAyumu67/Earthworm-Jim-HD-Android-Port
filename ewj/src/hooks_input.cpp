@@ -28,6 +28,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+
+#if defined(__ANDROID__)
+#include "android/android_pad.h"
+#endif
 #include <string>
 #include <vector>
 
@@ -200,6 +204,14 @@ REX_HOOK_RAW(sub_82BEFD18) {
     std::lock_guard lock(ewj::g_xam_input);
     __imp__sub_82BEFD18(ctx, base);
   }
+#if defined(__ANDROID__)
+  // The touch controls are pad 0 on Android. They are merged before the options
+  // below, so the remap, deadzone and inversion settings apply to them as well.
+  if (user == 0 && state) {
+    ewj::android::MergePad(base + state, ctx.r3.u32 == 0);
+    ctx.r3.u64 = 0;  // ERROR_SUCCESS: the touch pad is always connected
+  }
+#endif
   if (!ewj::DevScript().empty() && state && user == 0) {
     // Act as a connected pad even without one, with the scripted presses.
     if (ctx.r3.u32 != 0) {

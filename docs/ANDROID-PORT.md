@@ -355,3 +355,33 @@ variable.
 
 Pendiente: confirmar en la siguiente ejecución el tiempo del paso y de cada unidad; si sigue siendo lento, mirar
 primero `earthworm_jim_hd_register.cpp`.
+
+## Log de la ejecución del 4 de diciembre (APK, build nativo: se queda colgado)
+
+El job `sdk-android` restauró el SDK de caché y terminó bien. El job `apk` llegó al build nativo a las 16:44 y compiló
+257 de 260 objetos hasta las 16:49:52. Después no salió ninguna línea más hasta que se canceló a las 17:46 (57 minutos).
+Gradle nunca llegó a arrancar.
+
+Qué se sabe del log: los 238 `earthworm_jim_hd_recomp.N.cpp` (N = 0 a 237) terminaron, `init.cpp` también. Ni `register.cpp`
+ni el enlace del `.so` aparecen como terminados. El candidato más probable a la unidad colgada es
+`earthworm_jim_hd_register.cpp`, aunque el log no lo confirma directamente. Ninja imprime cada línea `[n/260]` al terminar
+el objeto, así que la última línea útil marca lo que faltaba.
+
+Cambios de esta iteración:
+
+- **`register.cpp` en `-O0`** (solo Android, `ewj/CMakeLists.txt`). Es un archivo de registro; el coste en ejecución es mínimo y
+  la compilación debería tardar minutos. Si el juego va lento al arrancar, es la primera cosa que mirar.
+- **Límite de 90 minutos en el paso de build** (antes, el job esperaba hasta 180 minutos sin avisar). El job APK pasa a 120.
+- **Caché de ccache con paso propio de guardado** (`if: always()`), en lugar de `save-always`, que el log marca como deprecado.
+  Así una ejecución que agota el tiempo deja sus objetos para la siguiente.
+- **Pad táctil conectado al juego.** Antes el hook de XInput de Android estaba en `input_remap.cpp`, que no está en el CMake:
+  no se compilaba y el táctil no llegaba al juego. Ahora `hooks_input.cpp` llama a `ewj::android::MergePad`: los botones
+  táctiles se suman al mando real, el stick táctil sustituye al real cuando se toca, y el remapeo y la zona muerta se
+  aplican también al táctil. En Android el pad 0 siempre cuenta como conectado.
+- Comprobado en host: `android_pad.cpp` compila con g++ 13 (`-std=c++23 -Wall -Wextra`) y las cuatro pruebas de
+  `MergePad` pasan (ver `/tmp/pad_test.cpp` en la sesión). El resto no se ha compilado.
+
+Pendiente, en orden: (1) confirmar que el build nativo termina y el tiempo por objeto; (2) que Gradle empaqueta
+`libmain.so` y las librerías del SDK; (3) arranque hasta el título en el dispositivo; (4) mapear qué botones usa el juego
+(`B` y `Start` siguen sin confirmar); (5) rendimiento de Xenos; (6) `ReturnToLauncherTick` en Android (con
+`from_launcher` desactivado no hace nada, hay que verificarlo).

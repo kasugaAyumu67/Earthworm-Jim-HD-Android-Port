@@ -123,14 +123,7 @@ REX_HOOK_RAW(sub_82BEFD18) {
     ctx.r3.u64 = 0;  // ERROR_SUCCESS: a pad is connected
     return;
   }
-#if defined(__ANDROID__)
-  // Touch controls stand in for pad 0 on Android. They go through the same remap.
-  if (user == 0 && state_ptr && ewj::android::FillPad(base + state_ptr)) {
-    ctx.r3.u64 = 0;  // ERROR_SUCCESS
-    Remap(base + state_ptr);
-    return;
-  }
-#endif
+// Not compiled: the touch merge lives in hooks_input.cpp (ewj::android::MergePad). This file is kept for its remap notes.
   if (ctx.r3.u32 == 0 && state_ptr) Remap(base + state_ptr);  // ERROR_SUCCESS
 }
 
