@@ -20,7 +20,7 @@ permissions:
 
 env:
   REXGLUE_VERSION: "0.10.0"
-  NDK_VERSION: "28.2.13676358"   # the NDK Rayman Origins builds with (its docs/ANDROID.md)
+  NDK_VERSION: "r28c"   # NDK 28.2 (28.2.13676358). The numeric name gave HTTP 404 in nttld/setup-ndk (run log of 2026-12-06)
   ANDROID_API: "29"              # minSdk of the app
   ABI: "arm64-v8a"
   ANDROID_STL: "c++_shared"

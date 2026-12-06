@@ -579,3 +579,12 @@ Pendiente (en orden):
    depende de ventanas Win32/SDL de escritorio y del argumento `prepare_shaders`, y no se ha portado.
 3. Botones B y Start: sin confirmar en partida (`TouchControls.kt`, `LayoutStore.defaults()`).
 4. Si la primera ejecución llega al arranque, el log de `logcat` (etiquetas `EWJ`, `SDL`, `rex`) dirá el siguiente paso.
+
+## Ejecución del 6 de diciembre (run de GitHub, log descargado)
+
+El workflow arrancó por fin. Pasan: el secreto `EWJ_XEX_URL` y la comprobación SHA-1 de `default.xex`, la descarga de
+ReXGlue host, el checkout del SDK v0.10.0 y los 7 parches de Rayman (`git am`), y la instalación de herramientas.
+
+Falla el paso `nttld/setup-ndk`: `Attempting to download 28.2.13676358...` → `Unexpected HTTP response: 404`.
+Corrección: `NDK_VERSION: "r28c"` (el mismo NDK 28.2, con el nombre que la action construye). Pendiente de confirmar en
+la siguiente ejecución.
