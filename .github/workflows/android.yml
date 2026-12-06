@@ -94,6 +94,9 @@ jobs:
         with:
           ndk-version: ${{ env.NDK_VERSION }}
 
+      - name: Create the link stubs (libpthread.a, librt.a: bionic has them inside libc)
+        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+
       - name: Build ReXGlue v0.10.0 for Android (cache the install)
         id: sdkcache
         uses: actions/cache@v4
@@ -108,6 +111,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release -DREXGLUE_ENABLE_TRACY=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build -j "$(nproc)"
           cmake --install sdk-build
@@ -152,7 +156,6 @@ jobs:
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_MAXSIZE: "3G"
         run: |
-          bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs" 2>/dev/null || true
           host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
           cmake -S ewj/android_v010 -B ewj/android_v010/out -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
@@ -161,6 +164,7 @@ jobs:
             -Drexglue_DIR=$PWD/sdk-android/lib/cmake/rexglue \
             -DCMAKE_FIND_ROOT_PATH=$PWD/sdk-android \
             -DREXGLUE_HOST_TOOL="$host_rexglue" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_C_COMPILER_LAUNCHER="ccache" -DCMAKE_CXX_COMPILER_LAUNCHER="ccache"
           cmake --build ewj/android_v010/out --target earthworm_jim_hd -j "$(nproc)" -- -v
           ccache -s

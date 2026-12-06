@@ -551,3 +551,31 @@ en las asignaciones que muestrea. Es el mismo APK que la build normal, así que 
 4. Busca `GWP-ASan` en el log (en PowerShell: `Select-String -Path gwpasan-logcat.txt -Pattern "GWP-ASan" -Context 0,40`).
 
 GWP-ASan muestrea, así que puede que haga falta repetir el arranque varias veces hasta que lo detecte.
+
+## Revisión estática del 6 de diciembre (sin ejecutar)
+
+Qué build corre: el workflow compila `ewj/android_v010` (ReXGlue v0.10, manifiesto `earthworm_jim_hd_v010_manifest.toml`).
+No compila `ewj/CMakeLists.txt` ni `ewj/src/main.cpp`. Por eso las correcciones del log de v0.12 (SDL_main, GPU_PLUGINS,
+`rexglue_DIR`, trazas de heap de `main.cpp`, el crash de `CLIArgList::Parse`) no aplican a este build.
+
+Cambios de esta revisión:
+
+- **Stubs de `pthread` y `rt`**: se generaban con `|| true` y su salida no llegaba al enlace. Ahora se crean antes de
+  compilar el SDK y se pasan con `-L` a ambos builds (`CMAKE_SHARED_LINKER_FLAGS` y `CMAKE_EXE_LINKER_FLAGS`). Si fallan,
+  el paso falla con su error. Si el NDK ya trae esas librerías, los stubs no molestan: bionic pone pthread y rt dentro de libc.
+
+Comprobado sin compilar:
+
+- Las 24 pruebas del importador (`android/host-tests/run.sh`) pasan.
+- `dp()` (usado en `GameActivity.kt` y `LauncherActivity.kt`) es una extensión de `Context` definida en `TouchControls.kt`:
+  compila con `this` como receptor.
+- Versiones: AGP 8.5.2, Kotlin 2.0.20, Gradle 8.9 (workflow), compileSdk 35, minSdk 29 = `ANDROID_API`.
+
+Pendiente (en orden):
+
+1. Primera ejecución del workflow en GitHub. Lo primero que puede fallar: el codegen con `REXGLUE_HOST_TOOL`, `git am` de
+   los parches sobre v0.10.0, y `SDL_main` exportado por `libmain.so` (el workflow lo comprueba).
+2. Precompilación de shaders antes de jugar: el build v0.10 no tiene ninguna. El camino de v0.12 (`shader_prepare.cpp`)
+   depende de ventanas Win32/SDL de escritorio y del argumento `prepare_shaders`, y no se ha portado.
+3. Botones B y Start: sin confirmar en partida (`TouchControls.kt`, `LayoutStore.defaults()`).
+4. Si la primera ejecución llega al arranque, el log de `logcat` (etiquetas `EWJ`, `SDL`, `rex`) dirá el siguiente paso.
