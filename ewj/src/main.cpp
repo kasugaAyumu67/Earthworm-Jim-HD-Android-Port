@@ -156,21 +156,29 @@ REX_TITLE_APP(EarthwormJimHdApp)
 // Diagnosis trace (EWJTRACE in logcat): when libmain.so is loaded, and what SDL passes to SDL_main. An argv entry
 // whose top byte is not zero is reported and not dereferenced. Left in on purpose until the heap corruption is found.
 namespace {
+// Heap probe: allocates and frees blocks of many sizes. If the heap was already damaged when this runs, the
+// allocator reports it here, at a known point, instead of at the first later free.
+void EwjHeapProbe(const char* where) {
+  std::vector<std::string*> blocks;
+  for (int i = 0; i < 512; ++i) {
+    blocks.push_back(new std::string(static_cast<size_t>(1 + (i * 97) % 3000), 'p'));
+  }
+  for (auto* b : blocks) delete b;
+  __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "heap probe ok at %s", where);
+}
+
 __attribute__((constructor)) void EwjTraceLoaded() {
   __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "libmain.so loaded (constructor)");
+  EwjHeapProbe("libmain constructor");
 }
 
 void EwjTraceArgs(int argc, char** argv) {
   __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "SDL_main argc=%d argv=%p", argc, static_cast<void*>(argv));
   for (int i = 0; i < argc && argv; ++i) {
     const uintptr_t p = reinterpret_cast<uintptr_t>(argv[i]);
-    if (p >> 48) {
-      __android_log_print(ANDROID_LOG_ERROR, "EWJTRACE", "argv[%d]=%p is NOT a plain pointer (top bits set)", i,
-                          reinterpret_cast<void*>(p));
-    } else {
-      __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "argv[%d]=%p \"%s\"", i, reinterpret_cast<void*>(p),
-                          argv[i] ? argv[i] : "(null)");
-    }
+    // Android heap pointers carry a tag in the top byte (0xb4 here), so the top byte is logged, not judged.
+    __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "argv[%d]=%p top=0x%02x \"%s\"", i, reinterpret_cast<void*>(p),
+                        static_cast<unsigned>(p >> 56), argv[i] ? argv[i] : "(null)");
   }
 }
 }  // namespace
@@ -179,6 +187,7 @@ void EwjTraceArgs(int argc, char** argv) {
 // SDL_main file, so SDL found nothing and the activity closed with status 0 ("Couldn't find function SDL_main in
 // library libmain.so", CI logcat of 2026-12-05). This forwards SDL's call to that main.
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
+  EwjHeapProbe("SDL_main entry");
   EwjTraceArgs(argc, argv);
   return main(argc, argv);
 }
