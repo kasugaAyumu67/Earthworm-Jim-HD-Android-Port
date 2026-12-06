@@ -63,7 +63,10 @@ class GameActivity : SDLActivity() {
      * command_line.cpp) is the folder with default.xex; the SDK has no default for it, so it must be given.
      * --app.root is the settings and saves folder.
      */
-    override fun getArguments(): Array<String> = arrayOf(
+    // EXPERIMENTO (crash en rex::CLIArgList::Parse, scudo::deallocate): sin argumentos.
+    // Si el crash desaparece, el disparador son los argumentos que SDL pasa a SDL_main.
+    // Revertir con EWJ_ARGS_EXPERIMENT = false.
+    override fun getArguments(): Array<String> = if (EWJ_ARGS_EXPERIMENT) arrayOf() else arrayOf(
         "--app.root=" + EwjPaths.appRoot(this).absolutePath,
         "--game_data_root=" + EwjPaths.gameDir(this).absolutePath,
         "--present_letterbox=true",
@@ -92,5 +95,6 @@ class GameActivity : SDLActivity() {
 
     companion object {
         private const val TAG = "EWJ"
+        private const val EWJ_ARGS_EXPERIMENT = true
     }
 }
