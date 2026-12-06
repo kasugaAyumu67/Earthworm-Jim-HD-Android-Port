@@ -8,7 +8,9 @@
 *.xwb
 *.xsb
 # Recompiled C++ is derived from the game's code; regenerate with setup.ps1
-/ewj/generated/default/
+/ewj/generated/
+/ewj/android_v010/out/
+/android/app/src/main/jniLibs/
 
 # --- Downloaded / build output ---
 /tools/rexglue/

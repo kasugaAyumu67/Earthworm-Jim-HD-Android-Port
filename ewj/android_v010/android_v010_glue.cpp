@@ -1,0 +1,124 @@
+// Android, ReXGlue v0.10: the two pieces of the port that talk to the platform.
+//
+//  1. Touch controls. The Kotlin overlay (TouchControls.kt) sends the state of its buttons and the left stick as
+//     XINPUT bits and -32767..32767 values (+Y up). Here it feeds an SDL3 virtual gamepad, so the game reads it as
+//     an ordinary controller, through the runtime's own SDL input. No hook on the game's XInput functions is needed.
+//     Same approach as Rayman Origins (rex/src/android_touch.cpp).
+//  2. The game's frame. The D3D swap (sub_82C211F8, the only caller of VdSwap) marks that the game runs, so the
+//     pad is attached only once the input system is up.
+#if defined(__ANDROID__)
+
+#include <SDL3/SDL.h>
+#include <jni.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+
+#include "../src/rex_compat.h"
+
+namespace {
+
+std::mutex g_mutex;
+SDL_Joystick* g_pad = nullptr;
+std::atomic<bool> g_game_running{false};
+
+struct ButtonMap {
+  uint16_t xinput;
+  SDL_GamepadButton sdl;
+};
+// XINPUT_GAMEPAD_* bit -> SDL_GamepadButton. Only A, B, X, Start and the stick are on the overlay now; the rest
+// are here so a future overlay change needs no edit in this file.
+constexpr ButtonMap kButtons[] = {
+    {0x1000, SDL_GAMEPAD_BUTTON_SOUTH},          // A
+    {0x2000, SDL_GAMEPAD_BUTTON_EAST},           // B
+    {0x4000, SDL_GAMEPAD_BUTTON_WEST},           // X
+    {0x8000, SDL_GAMEPAD_BUTTON_NORTH},          // Y
+    {0x0010, SDL_GAMEPAD_BUTTON_START},          // Start
+    {0x0020, SDL_GAMEPAD_BUTTON_BACK},           // Back
+    {0x0040, SDL_GAMEPAD_BUTTON_LEFT_STICK},     // left stick click
+    {0x0080, SDL_GAMEPAD_BUTTON_RIGHT_STICK},    // right stick click
+    {0x0100, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},  // LB
+    {0x0200, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, // RB
+    {0x0001, SDL_GAMEPAD_BUTTON_DPAD_UP},
+    {0x0002, SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+    {0x0004, SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+    {0x0008, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+};
+
+// Must hold g_mutex. The joystick subsystem is started by the runtime's input driver, so the pad is attached
+// once it is up. Attaching raises an SDL event that the driver handles: wait for the game's first frame, since
+// before it the driver may not exist yet, or may have been torn down after a failed start.
+bool EnsurePad() {
+  if (g_pad) return true;
+  if (!g_game_running.load(std::memory_order_relaxed) || !SDL_WasInit(SDL_INIT_JOYSTICK)) return false;
+  SDL_VirtualJoystickDesc desc;
+  SDL_INIT_INTERFACE(&desc);
+  desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+  desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+  desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+  desc.name = "Earthworm Jim touch controls";
+  const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+  if (!id) return false;
+  g_pad = SDL_OpenJoystick(id);
+  if (!g_pad) SDL_DetachVirtualJoystick(id);
+  return g_pad != nullptr;
+}
+
+Sint16 StickAxis(int value) {
+  return Sint16(std::clamp(value, -32767, 32767));
+}
+
+}  // namespace
+
+namespace ewj::android {
+
+void MarkGameRunning() {
+  g_game_running.store(true, std::memory_order_relaxed);
+}
+
+}  // namespace ewj::android
+
+// The D3D swap, every frame: the game is running.
+REX_EXTERN(__imp__sub_82C211F8);
+REX_HOOK_RAW(sub_82C211F8) {
+  ewj::android::MarkGameRunning();
+  __imp__sub_82C211F8(ctx, base);
+}
+
+extern "C" {
+
+// NativeBridge.setPad(buttons, lt, rt, lx, ly): buttons are XINPUT bits, triggers 0..255, sticks -32767..32767
+// with +Y up (SDL's +Y is down, so it is flipped here).
+JNIEXPORT void JNICALL Java_com_ewj_hd_NativeBridge_setPad(JNIEnv*, jclass, jint buttons, jint lt, jint rt, jint lx,
+                                                           jint ly) {
+  std::lock_guard lock(g_mutex);
+  if (!EnsurePad()) return;
+  for (const ButtonMap& m : kButtons) {
+    SDL_SetJoystickVirtualButton(g_pad, m.sdl, (buttons & m.xinput) != 0);
+  }
+  SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTX, StickAxis(lx));
+  SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFTY, StickAxis(-ly));
+  // A virtual pad's trigger axes span the whole joystick range: released is SDL_JOYSTICK_AXIS_MIN.
+  auto trigger = [](int v) {
+    const float t = std::clamp(v, 0, 255) / 255.0f;
+    const float lo = static_cast<float>(SDL_JOYSTICK_AXIS_MIN), hi = static_cast<float>(SDL_JOYSTICK_AXIS_MAX);
+    return Sint16(lo + t * (hi - lo));
+  };
+  SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, trigger(lt));
+  SDL_SetJoystickVirtualAxis(g_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, trigger(rt));
+  // The pad's state reaches the game on the next event pump; that thread sleeps in SDL_WaitEvent, so wake it.
+  SDL_Event wake{};
+  wake.type = SDL_EVENT_USER;
+  SDL_PushEvent(&wake);
+}
+
+// NativeBridge.probeGpu(): the GPU check is not used on this port (the runtime reports GPU problems itself).
+JNIEXPORT jboolean JNICALL Java_com_ewj_hd_NativeBridge_probeGpuNative(JNIEnv*, jclass) {
+  return JNI_TRUE;
+}
+
+}  // extern "C"
+
+#endif  // __ANDROID__

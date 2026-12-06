@@ -77,6 +77,7 @@ class EarthwormJimHdApp : public rex::app::TitleApp {
     if (auto r = settings.Register(ewj::Settings()); !r) return r;
     ewj::RegisterAliases(settings);
     ewj::ApplyPortableRoot(settings);
+    ewj::ApplyAndroidGameRoot(settings);
     if (auto r = ewj::ApplyPortDefaults(settings); !r) return r;
     ewj::ApplyDerived(settings);
     registry_ = &settings;

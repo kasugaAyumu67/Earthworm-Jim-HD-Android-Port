@@ -21,9 +21,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include <rex/logging/logger.h>
-#include <rex/ppc/hook.h>
-#include <rex/ppc/recompiled_code.h>
+#include "rex_compat.h"
 
 namespace {
 

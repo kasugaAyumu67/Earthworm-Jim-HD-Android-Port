@@ -25,14 +25,21 @@ import java.io.File
  */
 class GameActivity : SDLActivity() {
     private lateinit var pad: TouchControls
+    private val TAG = "EWJ"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val appRoot = EwjPaths.appRoot(this).apply { mkdirs() }
         try {
             // Settings, logs and the shader cache stay in the app's folder (the SDK reads this at startup).
             Os.setenv("REX_APP_FOLDER", appRoot.absolutePath, true)
+            // App processes have no HOME, and the SDK looks there for its data folder. The NFSMW and Rayman ports
+            // (both on ReXGlue v0.10 for Android, which run on this phone) point it at the app's private storage.
+            Os.setenv("HOME", filesDir.absolutePath, false)
+            // SDL's event wait pushes a poll sentinel on every pass, so the UI thread spins a core. Rayman Origins
+            // measured 100% -> ~0% with this off (docs/ANDROID_PERFORMANCE.md, finding 4 in its port).
+            Os.setenv("SDL_POLL_SENTINEL", "0", true)
         } catch (e: ErrnoException) {
-            Log.w(TAG, "REX_APP_FOLDER not set", e)
+            Log.w(TAG, "environment for the game not set", e)
         }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         super.onCreate(savedInstanceState)
@@ -59,18 +66,16 @@ class GameActivity : SDLActivity() {
     }
 
     /**
-     * Arguments for the SDK, read by SDL before the game starts. --game_data_root (title.game_root in the SDK,
-     * command_line.cpp) is the folder with default.xex; the SDK has no default for it, so it must be given.
-     * --app.root is the settings and saves folder.
+     * Libraries, in order: the C++ runtime, SDL3, the ReXGlue runtime, then the game (libmain.so, which holds SDL_main).
+     * Same order as Sonic 4 Episode I (ReXGlue v0.10, android/app/.../GameActivity.java).
      */
-    // EXPERIMENTO (crash en rex::CLIArgList::Parse, scudo::deallocate): sin argumentos.
-    // Si el crash desaparece, el disparador son los argumentos que SDL pasa a SDL_main.
-    // Revertir con EWJ_ARGS_EXPERIMENT = false.
-    override fun getArguments(): Array<String> = if (EWJ_ARGS_EXPERIMENT) arrayOf() else arrayOf(
-        "--app.root=" + EwjPaths.appRoot(this).absolutePath,
-        "--game_data_root=" + EwjPaths.gameDir(this).absolutePath,
-        "--present_letterbox=true",
-    )
+    override fun getLibraries(): Array<String> = arrayOf("c++_shared", "SDL3", "rexruntime", "main")
+
+    /**
+     * The game folder and the save folder come from REX_APP_FOLDER (set in onCreate): the game reads them itself
+     * (ewj/android_v010/main_android_v010.cpp, OnConfigurePaths). The only argument left is the 16:9 letterbox.
+     */
+    override fun getArguments(): Array<String> = arrayOf("--present_letterbox=true")
 
     override fun onBackPressed() {
         if (::pad.isInitialized && pad.editing) pad.editing = false else super.onBackPressed()
@@ -93,8 +98,4 @@ class GameActivity : SDLActivity() {
         }
     }
 
-    companion object {
-        private const val TAG = "EWJ"
-        private const val EWJ_ARGS_EXPERIMENT = true
-    }
 }

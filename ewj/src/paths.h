@@ -14,4 +14,8 @@ std::filesystem::path PortableRoot();
 // at PortableRoot(), at the title layer.
 void ApplyPortableRoot(rex::SettingsRegistry& registry);
 
+// Android only (no-op elsewhere): title.game_root = <PortableRoot()>/game, so the game finds default.xex
+// without any command line argument.
+void ApplyAndroidGameRoot(rex::SettingsRegistry& registry);
+
 }  // namespace ewj

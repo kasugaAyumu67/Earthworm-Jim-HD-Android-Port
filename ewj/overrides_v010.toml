@@ -1,0 +1,13 @@
+# Manual analysis fixes for Earthworm Jim HD (default.xex 1.0.0.11, title 584109E2), ReXGlue v0.10.0.
+
+# CRT setjmp/longjmp, so the recompiler emits real non-local jumps for them. libjpeg's error handler leaves through
+# longjmp: without these, a failed JPEG decode restored the guest registers while the host stack stayed put.
+# The call sites are rewritten after codegen by tools/patch_setjmp.cmake (the build runs it).
+setjmp_address = 0x83259AE0
+longjmp_address = 0x832596B0
+
+[functions]
+# OPEN (v0.10): the 18 register save/restore helpers of the second copy (0x83250E20..) were declared here in v0.9,
+# and their tail calls replaced by src/abi_helpers.cpp. v0.10 registers only the first copy, so this entry list has
+# to be recovered before the first codegen that reaches a tail call into that copy. The v0.12 overrides.toml
+# has the other splits that v0.12 finds by itself; they are not repeated here.

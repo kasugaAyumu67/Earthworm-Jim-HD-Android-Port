@@ -1,0 +1,21 @@
+# ReXGlue v0.10.0 codegen manifest for Earthworm Jim HD on Android (XBLA 584109E2, default.xex 1.0.0.11).
+# The desktop build keeps earthworm_jim_hd_manifest.toml (v0.12). Output: generated/v010/default, with the SDK's
+# rexglue.cmake one level up, as in Rayman Origins (rex/rayman_manifest.toml).
+# The analysis files (veneers, thunks, tail calls, switch tables) are the ones the v0.9 port used with v0.10.
+
+[project]
+name = "earthworm_jim_hd"
+sdk_version = "0.10.0"
+game_root = "assets"
+
+[entrypoint]
+file_path = "assets/default.xex"
+out_directory_path = "generated/v010/default"
+includes = [
+    "overrides_v010.toml",
+    "missing_funcs.toml",
+    "switch_tables.toml",
+    "veneer_funcs.toml",
+    "thunk_funcs.toml",
+    "tailcall_funcs.toml",
+]
