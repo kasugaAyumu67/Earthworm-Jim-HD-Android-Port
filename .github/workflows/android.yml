@@ -111,6 +111,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release -DREXGLUE_ENABLE_TRACY=OFF \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build -j "$(nproc)"
@@ -128,7 +129,8 @@ jobs:
 
       - name: Check the SDK's libraries
         run: |
-          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK"; exit 1; }
+          echo "Bibliotecas SDL3 instaladas:"; find sdk-android -name 'libSDL3*' -print || true
+          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no existe: el SDK sigue compilando SDL estática (SDL_SHARED no tuvo efecto). SDLActivity necesita la biblioteca compartida."; exit 1; }
           find sdk-android -name 'librexruntime.so' | grep -q . || { echo "librexruntime.so no está en la instalación del SDK"; exit 1; }
 
       - name: Translate the game (codegen, v0.10 manifest)

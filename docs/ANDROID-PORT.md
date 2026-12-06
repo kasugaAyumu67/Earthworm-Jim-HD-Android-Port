@@ -588,3 +588,16 @@ ReXGlue host, el checkout del SDK v0.10.0 y los 7 parches de Rayman (`git am`), 
 Falla el paso `nttld/setup-ndk`: `Attempting to download 28.2.13676358...` → `Unexpected HTTP response: 404`.
 Corrección: `NDK_VERSION: "r28c"` (el mismo NDK 28.2, con el nombre que la action construye). Pendiente de confirmar en
 la siguiente ejecución.
+
+## Ejecución del 6 de diciembre (segunda, log descargado): SDL estática
+
+Pasa el NDK (`r28c`) y el SDK compila e instala (829 objetos). Falla la comprobación «libSDL3.so no está en la
+instalación del SDK»: el SDK instala `lib/libSDL3.a` (SDL3-static), no `libSDL3.so`. `librexruntime.so`, `librexgpu-xenos.so`
+y `librexgpu-null.so` sí se generan.
+
+Por qué importa: el `SDLActivity` de Java carga la biblioteca compartida de SDL y sus funciones JNI (`SDL_android.c`)
+están dentro de ella. Con SDL estática, la app no arranca aunque el build termine.
+
+Cambio: el configure del SDK pasa `-DSDL_SHARED=ON -DSDL_STATIC=OFF`, y la comprobación lista las bibliotecas `libSDL3*`
+antes de fallar. No he podido ver el CMake del SDK para confirmar que la opción se respeta: el próximo log lo dirá.
+Si sigue saliendo `SDL3-static`, hay que forzar la compilación compartida en el propio SDK (un parche en `sdk-patches/`).
