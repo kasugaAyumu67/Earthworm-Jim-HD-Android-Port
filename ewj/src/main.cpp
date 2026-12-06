@@ -15,6 +15,8 @@
 #include <vector>
 
 #include <rex/app/title_app.h>
+#include <rex/memory/virtual_memory.h>
+#include <rex/platform/thread.h>
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/logger.h>
 #include <rex/settings_registry.h>
@@ -196,6 +198,11 @@ void EwjTraceArgs(int argc, char** argv) {
 // SDL_main file, so SDL found nothing and the activity closed with status 0 ("Couldn't find function SDL_main in
 // library libmain.so", CI logcat of 2026-12-05). This forwards SDL's call to that main.
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
+  // The SDK does not call these itself (v0.12.0 has no caller). memory::AndroidInitialize loads ASharedMemory_create:
+  // without it CreateFileMappingHandle returns an invalid handle and the 4 GB guest reservation fails on API 26+.
+  // Same steps as the working ports (Sonic 4 XBLA app/src/android/s4_entry_android.cpp; NFSMW sdk/src/system/runtime.cpp).
+  rex::memory::AndroidInitialize();
+  rex::platform::AndroidInitialize();
   EwjHeapProbe("SDL_main entry");
   EwjFsProbe("SDL_main entry");
   EwjTraceArgs(argc, argv);
