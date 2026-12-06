@@ -1,13 +1,17 @@
 # Android APK for Earthworm Jim HD, on ReXGlue v0.10.0 (upstream + android/sdk-patches, the base Rayman Origins,
 # NFSMW and Sonic 4 run on). The desktop build (v0.12) is not touched by this workflow.
 #
+# Jobs:
+#   input  checks the secrets and downloads default.xex (fails in about a minute if they are wrong)
+#   sdk    builds ReXGlue v0.10.0 for Android and SDL3 as a shared library; cached, saved before anything can fail later
+#   apk    restores the SDK from the cache, translates the game, builds libmain.so and the APK
+#
 # Secrets (Settings > Secrets and variables > Actions > Secrets):
 #   EWJ_XEX_URL          direct download URL of default.xex, private (it works as a credential)
 #   EWJ_XEX_TOKEN        optional: if the URL needs an Authorization header, its token
 #   EWJ_KEYSTORE_B64, EWJ_KEYSTORE_PASSWORD, EWJ_KEY_ALIAS, EWJ_KEY_PASSWORD   optional, to sign the APK
 #
-# Status: UNVERIFIED. Nothing in this file has run in CI yet. Expect to adjust it on the first runs; the log of
-# each failing step names what changed. See ewj/android_v010/README.md for the open items.
+# Status: the first runs reached the SDK build; see docs/ANDROID-PORT.md for the log of each run.
 name: Android APK (ReXGlue v0.10)
 
 on:
@@ -18,22 +22,28 @@ on:
 permissions:
   contents: read
 
+# A new run for the same branch cancels the older one still running.
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   REXGLUE_VERSION: "0.10.0"
   NDK_VERSION: "r28c"   # NDK 28.2 (28.2.13676358). The numeric name gave HTTP 404 in nttld/setup-ndk (run log of 2026-12-06)
-  ANDROID_API: "29"              # minSdk of the app
+  ANDROID_API: "29"     # minSdk of the app
   ABI: "arm64-v8a"
   ANDROID_STL: "c++_shared"
   XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
   XEX_SIZE: "26726400"
+  # Bump this to rebuild the SDK cache (e.g. after changing how the SDK is built).
+  SDK_CACHE_REV: "sdl-standalone-1"
 
 jobs:
-  apk:
+  input:
+    name: Check secrets and download default.xex
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
       - name: Check the secrets
         env:
           XEX_URL: ${{ secrets.EWJ_XEX_URL }}
@@ -41,7 +51,7 @@ jobs:
           test -n "$XEX_URL" || { echo "Falta el secreto EWJ_XEX_URL (URL de descarga de default.xex)"; exit 1; }
           echo "::add-mask::$XEX_URL"
 
-      - name: Download default.xex (into ewj/assets, the manifest's game_root)
+      - name: Download default.xex and check it
         env:
           XEX_URL: ${{ secrets.EWJ_XEX_URL }}
           XEX_TOKEN: ${{ secrets.EWJ_XEX_TOKEN }}
@@ -56,23 +66,51 @@ jobs:
             curl -fsSL -o ewj/assets/default.xex "$XEX_URL" \
               || { echo "La descarga de default.xex falló: la URL está caducada o mal copiada"; exit 1; }
           fi
-          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; rm -f ewj/assets/default.xex; exit 1; }
+          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; exit 1; }
           test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
-            || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; rm -f ewj/assets/default.xex; exit 1; }
+            || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; exit 1; }
 
-      - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
-        run: |
-          # The release asset name follows the v0.12 pattern. If it is missing, the step says so: place the host
-          # tool by hand (tools/rexglue/bin/rexglue) or build it from the same tag.
-          mkdir -p tools/rexglue
-          if ! wget -q -O /tmp/rexglue-linux.zip \
-              "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"; then
-            echo "No se encontró el paquete host de ReXGlue ${REXGLUE_VERSION} para Linux (ver el nombre del asset)"; exit 1
-          fi
-          unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
-          chmod +x "$(find tools/rexglue -name rexglue -type f | head -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: default-xex
+          path: ewj/assets/default.xex
+          retention-days: 1
+
+  sdk:
+    name: ReXGlue SDK for Android (cached)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache key for the SDK
+        id: key
+        run: echo "key=rexglue-v010-android-${REXGLUE_VERSION}-ndk-${NDK_VERSION}-api-${ANDROID_API}-${SDK_CACHE_REV}-${{ hashFiles('ewj/android_v010/sdk-patches/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the SDK from the cache
+        id: sdkcache
+        uses: actions/cache@v4
+        with:
+          path: sdk-android
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Install build tools
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
+
+      - uses: nttld/setup-ndk@v1
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          local-cache: true
+
+      - name: Create the link stubs (libpthread.a, librt.a; bionic has them inside libc)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
 
       - name: Check out ReXGlue v0.10.0 with submodules
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: rexglue/rexglue-sdk
@@ -80,29 +118,12 @@ jobs:
           submodules: recursive
           path: rexglue-sdk
 
-      - name: Apply the Android patches (Rayman Origins' set, git am)
+      - name: Apply the Android patches (Rayman Origins set, git am)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         run: |
           cd rexglue-sdk
           git -c user.name=ci -c user.email=ci@local am ../ewj/android_v010/sdk-patches/*.patch
           git log --oneline -n 8
-
-      - name: Install build tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
-
-      - uses: nttld/setup-ndk@v1
-        id: ndk
-        with:
-          ndk-version: ${{ env.NDK_VERSION }}
-
-      - name: Create the link stubs (libpthread.a, librt.a; bionic has them inside libc)
-        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
-
-      - name: Build ReXGlue v0.10.0 for Android (cache the install)
-        id: sdkcache
-        uses: actions/cache@v4
-        with:
-          path: sdk-android
-          key: rexglue-v010-android-${{ env.REXGLUE_VERSION }}-ndk-${{ env.NDK_VERSION }}-api-${{ env.ANDROID_API }}-${{ hashFiles('ewj/android_v010/sdk-patches/**') }}
 
       - name: Configure and install the SDK
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -111,13 +132,30 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API -DANDROID_STL=$ANDROID_STL \
             -DCMAKE_BUILD_TYPE=Release -DREXGLUE_ENABLE_TRACY=OFF \
-            -DSDL_SHARED=ON -DSDL_STATIC=OFF \
             -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/android-stubs" \
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build -j "$(nproc)"
           cmake --install sdk-build
 
+      # The SDK's own build makes SDL3 static (libSDL3.a) and ignores SDL_SHARED. SDLActivity needs the shared
+      # library (its JNI functions live in it), so SDL is built again from the SDK's copy of the source, as a
+      # standalone project, and installed over the same prefix.
+      - name: Build SDL3 as a shared library
+        if: steps.sdkcache.outputs.cache-hit != 'true'
+        run: |
+          test -f rexglue-sdk/thirdparty/sdl3/CMakeLists.txt || { echo "No está el código de SDL3 en el SDK (thirdparty/sdl3)"; exit 1; }
+          cmake -S rexglue-sdk/thirdparty/sdl3 -B sdl3-shared-build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$ANDROID_API -DANDROID_STL=$ANDROID_STL \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF \
+            -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/android-stubs" \
+            -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
+          cmake --build sdl3-shared-build -j "$(nproc)"
+          cmake --install sdl3-shared-build
+
       - name: Export SDL3's Java side from the SDK source (SDLActivity)
+        if: steps.sdkcache.outputs.cache-hit != 'true'
         run: |
           f=$(find rexglue-sdk -path '*org/libsdl/app/SDLActivity.java' | head -1)
           test -n "$f" || { echo "No se encuentra SDLActivity.java en el SDK (¿submódulo SDL3 sin descargar?)"; exit 1; }
@@ -129,9 +167,64 @@ jobs:
 
       - name: Check the SDK's libraries
         run: |
-          echo "Bibliotecas SDL3 instaladas:"; find sdk-android -name 'libSDL3*' -print || true
-          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no existe: el SDK sigue compilando SDL estática (SDL_SHARED no tuvo efecto). SDLActivity necesita la biblioteca compartida."; exit 1; }
+          find sdk-android -name 'libSDL3*' -print
+          find sdk-android -name 'libSDL3.so' | grep -q . || { echo "libSDL3.so no está en la instalación del SDK: la compilación compartida de SDL no se generó"; exit 1; }
           find sdk-android -name 'librexruntime.so' | grep -q . || { echo "librexruntime.so no está en la instalación del SDK"; exit 1; }
+
+  apk:
+    name: Build the APK
+    needs: [input, sdk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: default-xex
+          path: ewj/assets
+
+      - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
+        run: |
+          mkdir -p tools/rexglue
+          if ! wget -q -O /tmp/rexglue-linux.zip \
+              "https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"; then
+            echo "No se encontró el paquete host de ReXGlue ${REXGLUE_VERSION} para Linux (ver el nombre del asset)"; exit 1
+          fi
+          unzip -q /tmp/rexglue-linux.zip -d tools/rexglue
+          chmod +x "$(find tools/rexglue -name rexglue -type f | head -1)"
+
+      - name: Install build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake ccache
+
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          local-cache: true
+
+      - name: Cache key for the SDK
+        id: key
+        run: echo "key=rexglue-v010-android-${REXGLUE_VERSION}-ndk-${NDK_VERSION}-api-${ANDROID_API}-${SDK_CACHE_REV}-${{ hashFiles('ewj/android_v010/sdk-patches/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the SDK (built by the sdk job)
+        uses: actions/cache/restore@v4
+        with:
+          path: sdk-android
+          key: ${{ steps.key.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Create the link stubs (libpthread.a, librt.a; bionic has them inside libc)
+        run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
 
       - name: Translate the game (codegen, v0.10 manifest)
         run: |
@@ -142,14 +235,13 @@ jobs:
           cmake -DGENERATED="$PWD/generated/v010/default" -P ../tools/patch_setjmp.cmake
           python3 ../tools/ci/split_register.py "$PWD/generated/v010/default/earthworm_jim_hd_register.cpp"
 
-      - uses: actions/setup-java@v4
+      - name: Restore the compiler cache for the game
+        uses: actions/cache/restore@v4
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+          path: .ccache-game
+          key: ccache-game-${{ github.run_id }}
+          restore-keys: |
+            ccache-game-
 
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
@@ -178,10 +270,17 @@ jobs:
           JNI=android/app/src/main/jniLibs/$ABI
           mkdir -p "$JNI"
           cp "$lib" "$JNI"/
-          # The SDK's shared libraries and the C++ runtime.
+          # The SDK's shared libraries (SDL3 included) and the C++ runtime.
           find sdk-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
           cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
           ls -la "$JNI"
+
+      - name: Save the compiler cache (also when the build failed)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache-game
+          key: ccache-game-${{ github.run_id }}
 
       - name: Build the APK (signed)
         env:

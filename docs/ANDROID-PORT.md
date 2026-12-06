@@ -601,3 +601,21 @@ están dentro de ella. Con SDL estática, la app no arranca aunque el build term
 Cambio: el configure del SDK pasa `-DSDL_SHARED=ON -DSDL_STATIC=OFF`, y la comprobación lista las bibliotecas `libSDL3*`
 antes de fallar. No he podido ver el CMake del SDK para confirmar que la opción se respeta: el próximo log lo dirá.
 Si sigue saliendo `SDL3-static`, hay que forzar la compilación compartida en el propio SDK (un parche en `sdk-patches/`).
+
+## Ejecución del 6 de diciembre (tercera): SDL compartida y tiempos
+
+El configure del SDK ignora `-DSDL_SHARED=ON` (el log de esa ejecución sigue mostrando `libSDL3.a`). El workflow ahora
+compila SDL3 aparte, desde `rexglue-sdk/thirdparty/sdl3` como proyecto propio con `SDL_SHARED=ON`, y la instala sobre el
+mismo prefijo `sdk-android`. Riesgo a vigilar: el SDK sigue enlazando su copia estática de SDL dentro de
+`librexruntime.so`; si la app se cuelga al arrancar por dos copias de SDL, hay que mirar esto primero.
+
+Tiempos: el workflow tenía un solo job, así que cada fallo (incluido un secreto mal puesto) recompilaba el SDK (~5 min)
+porque el caché solo se guarda al terminar bien. Ahora:
+
+- `input` comprueba secretos y descarga `default.xex` (sube como artefacto de un día): falla en un minuto.
+- `sdk` compila el SDK y SDL, y guarda `sdk-android` en caché al terminar. Cualquier fallo posterior ya no obliga a repetirlo.
+- `apk` restaura el SDK (`fail-on-cache-miss`), reutiliza el ccache del juego aunque el build falle, y el NDK se guarda
+  con `local-cache`.
+- `concurrency` cancela la ejecución anterior de la misma rama al empujar de nuevo.
+
+Si cambias la forma de construir el SDK, sube `SDK_CACHE_REV` para invalidar el caché.
