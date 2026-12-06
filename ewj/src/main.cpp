@@ -151,10 +151,35 @@ class EarthwormJimHdApp : public rex::app::TitleApp {
 REX_TITLE_APP(EarthwormJimHdApp)
 
 #if defined(__ANDROID__)
+#include <android/log.h>
+
+// Diagnosis trace (EWJTRACE in logcat): when libmain.so is loaded, and what SDL passes to SDL_main. An argv entry
+// whose top byte is not zero is reported and not dereferenced. Left in on purpose until the heap corruption is found.
+namespace {
+__attribute__((constructor)) void EwjTraceLoaded() {
+  __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "libmain.so loaded (constructor)");
+}
+
+void EwjTraceArgs(int argc, char** argv) {
+  __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "SDL_main argc=%d argv=%p", argc, static_cast<void*>(argv));
+  for (int i = 0; i < argc && argv; ++i) {
+    const uintptr_t p = reinterpret_cast<uintptr_t>(argv[i]);
+    if (p >> 48) {
+      __android_log_print(ANDROID_LOG_ERROR, "EWJTRACE", "argv[%d]=%p is NOT a plain pointer (top bits set)", i,
+                          reinterpret_cast<void*>(p));
+    } else {
+      __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "argv[%d]=%p \"%s\"", i, reinterpret_cast<void*>(p),
+                          argv[i] ? argv[i] : "(null)");
+    }
+  }
+}
+}  // namespace
+
 // SDLActivity runs SDL_main from libmain.so. REX_TITLE_APP defines a plain main, and the SDK v0.12.0 has no Android
 // SDL_main file, so SDL found nothing and the activity closed with status 0 ("Couldn't find function SDL_main in
 // library libmain.so", CI logcat of 2026-12-05). This forwards SDL's call to that main.
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
+  EwjTraceArgs(argc, argv);
   return main(argc, argv);
 }
 #endif
