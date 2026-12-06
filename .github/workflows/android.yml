@@ -94,7 +94,7 @@ jobs:
         with:
           ndk-version: ${{ env.NDK_VERSION }}
 
-      - name: Create the link stubs (libpthread.a, librt.a: bionic has them inside libc)
+      - name: Create the link stubs (libpthread.a, librt.a; bionic has them inside libc)
         run: bash tools/android/make_link_stubs.sh "${{ steps.ndk.outputs.ndk-path }}" "$PWD/android-stubs"
 
       - name: Build ReXGlue v0.10.0 for Android (cache the install)
