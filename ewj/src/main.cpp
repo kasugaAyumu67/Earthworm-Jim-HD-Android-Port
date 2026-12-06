@@ -167,6 +167,15 @@ void EwjHeapProbe(const char* where) {
   __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "heap probe ok at %s", where);
 }
 
+// Same call as rex::platform::GetExecutablePath() (the place where the crash happens in rex::Init), made here
+// before main(). If this already crashes, the bug is in libc++ / the allocator, not in the SDK.
+void EwjFsProbe(const char* where) {
+  std::error_code ec;
+  const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "read_symlink at %s: ec=%d len=%zu", where, ec.value(),
+                      exe.string().size());
+}
+
 __attribute__((constructor)) void EwjTraceLoaded() {
   __android_log_print(ANDROID_LOG_INFO, "EWJTRACE", "libmain.so loaded (constructor)");
   EwjHeapProbe("libmain constructor");
@@ -188,6 +197,7 @@ void EwjTraceArgs(int argc, char** argv) {
 // library libmain.so", CI logcat of 2026-12-05). This forwards SDL's call to that main.
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv) {
   EwjHeapProbe("SDL_main entry");
+  EwjFsProbe("SDL_main entry");
   EwjTraceArgs(argc, argv);
   return main(argc, argv);
 }
