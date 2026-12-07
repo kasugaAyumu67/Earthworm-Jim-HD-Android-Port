@@ -818,3 +818,21 @@ Cambio en `android/app/build.gradle.kts`: `packaging { jniLibs { useLegacyPackag
 la carpeta de la app como archivos reales.
 
 Pendiente de comprobar: que el plugin se encuentre al pulsar Jugar. Hipótesis, no verificada en el dispositivo.
+
+## Mali sin vertexPipelineStoresAndAtomics (parche 0008 del SDK, 7 de diciembre)
+
+Log del Poco X8 Pro Max (`raman.log`): «Vulkan device 'Mali-G925-Immortalis MC11' doesn't support
+vertexPipelineStoresAndAtomics» → «Unable to create graphics provider» → «Graphics presentation setup failed: C0000001».
+El juego abortaba al pulsar Jugar, antes de dibujar nada.
+
+Fix: `ewj/android_v010/sdk-patches/0008-…patch` (sobre v0.10.0, después de los 7 de Rayman). Solo cambia código
+dentro de `#if REX_PLATFORM_ANDROID`; escritorio no cambia:
+- `src/ui/vulkan/vulkan_device.cpp`: en Android no descarta la GPU por falta de la feature.
+- `src/graphics/vulkan/command_processor.cpp`: no falla la inicialización por esa feature, y los draws con
+  memexport desde el vertex shader se saltan en vez de fallar.
+
+Referencias: pinyon-shift issue #718 (Mali-G710, mismo enfoque), Liberty360 (Mali-G710) y LASRecompAndroid #22.
+
+Verificado: el parche aplica con `git am` tras los 7 de Rayman sobre el tag v0.10.0. NO compilado (faltan
+submódulos fmt, Vulkan headers y glslang en el sandbox). Pendiente: probar en el Poco.
+Posible siguiente fallo en Mali: texturas BC1–BC5 (Mali no las soporta); Liberty360 y NFSMW las convierten en CPU.
