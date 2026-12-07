@@ -737,3 +737,14 @@ No se ha probado contra el archivo real de v0.10, que no está en el sandbox.
   serviría. Hay que impedir que el build llame al codegen, o que use la salida de nuestro paso.
 - Diagnóstico añadido: antes de compilar, el workflow imprime las líneas del glue del SDK (`sdk-android/lib/cmake/rexglue`)
   que mencionan `codegen` o `manifest`, y si existe `ewj/android_v010/earthworm_jim_hd_manifest.toml`.
+
+## Novena ejecución (7 de diciembre, tarde): la caché del codegen acierta; el build de CMake sigue llamando al codegen
+
+- **Caché del código generado: acierta** (`Cache hit ... restored successfully`). La traducción ya no se repite.
+- Falla el paso `libmain.so` con código 126: CMake intenta ejecutar `$PWD` (un directorio) como `rexglue`. Causa: el paso
+  «Host ReXGlue» tenía `if: cache-hit != 'true'`, así que con la caché del codegen no se descargaba el binario. Corregido:
+  el host se descarga siempre.
+- La regla del codegen de CMake no está en el SDK instalado (`sdk-android/lib/cmake/rexglue` solo tiene targets). Está en el
+  `rexglue.cmake` que genera el propio codegen (`ewj/generated/rexglue.cmake`), que `CMakeLists.txt` incluye. Por eso CMake
+  vuelve a traducir el juego en cada build aunque la caché acierte. Diagnóstico añadido: imprime solo las líneas de reglas
+  (`COMMAND`, `DEPENDS`, `OUTPUT`), no código del juego.
