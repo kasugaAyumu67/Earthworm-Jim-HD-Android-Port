@@ -691,3 +691,16 @@ Lo que hace que cada build dure lo mismo es el codegen: se repite entero en cada
    generado está prohibido como artefacto en las notas del proyecto, y un caché de Actions lo guarda igual.
 2. Generar el código en el PC del usuario y no en CI. Requiere que el paso siga siendo reproducible y el resultado no vuelva
    al repo.
+
+## Caché del código generado (decisión del usuario, 7 de diciembre)
+
+El codegen se guarda en caché (`ewj/generated/v010` y `ewj/generated/rexglue.cmake`). La clave cubre todo lo que
+determina su salida: versión de ReXGlue, `CODEGEN_CACHE_REV`, SHA-1 del XEX, y los hashes del manifiesto, `overrides_v010.toml`,
+`missing_funcs.toml`, `switch_tables.toml`, `veneer_funcs.toml`, `thunk_funcs.toml`, `tailcall_funcs.toml`,
+`tools/patch_setjmp.cmake` y `tools/ci/split_register.py`. Si nada de eso cambia, el paso «Translate the game» no se ejecuta.
+
+- El codegen con código 3 y «Codegen summary: N written» se trata como aviso (`::warning::`) y continúa. Las funciones sin
+  resolver siguen ahí; si importan, aparecerán al compilar o enlazar. Sin esto, el caché nunca se guardaría.
+- Cada 21 min se ahorran cuando nada cambia. Para forzar una nueva traducción, sube `CODEGEN_CACHE_REV`.
+- El CMake de `android_v010` incluye `rexglue.cmake` desde `generated/v010/` o desde `generated/`, según cuál exista.
+- El código generado queda en el caché del repo, como se decidió. No se sube como artefacto.

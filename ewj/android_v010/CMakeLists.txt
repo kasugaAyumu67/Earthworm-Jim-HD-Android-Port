@@ -15,7 +15,12 @@ if(NOT ANDROID)
 endif()
 
 # Codegen output: generated/v010/default (manifest out_directory_path); the SDK's cmake glue sits one level up.
-include(${CMAKE_CURRENT_SOURCE_DIR}/../generated/v010/rexglue.cmake)
+# The codegen writes rexglue.cmake either under generated/v010 or directly under generated (CI log, 2026-12-06).
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../generated/v010/rexglue.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../generated/v010/rexglue.cmake)
+else()
+    include(${CMAKE_CURRENT_SOURCE_DIR}/../generated/rexglue.cmake)
+endif()
 
 set(EWJ_V010_SOURCES
     main_android_v010.cpp

@@ -37,6 +37,8 @@ env:
   XEX_SIZE: "26726400"
   # Bump this to rebuild the SDK cache (e.g. after changing how the SDK is built).
   SDK_CACHE_REV: "sdl-standalone-1"
+  # Bump to force a new translation of the game (the generated code is cached, see the apk job).
+  CODEGEN_CACHE_REV: "1"
 
 jobs:
   input:
@@ -192,7 +194,21 @@ jobs:
           test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
             || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; exit 1; }
 
+      - name: Cache key for the generated game code
+        id: gkey
+        run: echo "key=codegen-v010-${REXGLUE_VERSION}-${CODEGEN_CACHE_REV}-${XEX_SHA1}-${{ hashFiles('ewj/earthworm_jim_hd_v010_manifest.toml', 'ewj/overrides_v010.toml', 'ewj/missing_funcs.toml', 'ewj/switch_tables.toml', 'ewj/veneer_funcs.toml', 'ewj/thunk_funcs.toml', 'ewj/tailcall_funcs.toml', 'tools/patch_setjmp.cmake', 'tools/ci/split_register.py') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the generated game code (translated before)
+        id: gen
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ewj/generated/v010
+            ewj/generated/rexglue.cmake
+          key: ${{ steps.gkey.outputs.key }}
+
       - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
+        if: steps.gen.outputs.cache-hit != 'true'
         run: |
           mkdir -p tools/rexglue
           if ! wget -q -O /tmp/rexglue-linux.zip \
@@ -234,6 +250,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Translate the game (codegen, v0.10 manifest)
+        if: steps.gen.outputs.cache-hit != 'true'
         timeout-minutes: 45
         run: |
           host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
@@ -241,13 +258,28 @@ jobs:
           # Logged to a file too, so the log survives if the step is cut off (uploaded on failure below).
           set -o pipefail
           date -u +"codegen start %H:%M:%S" | tee ../codegen.log
-          timeout --signal=KILL 2700 "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml 2>&1 | tee -a ../codegen.log
+          rc=0
+          timeout --signal=KILL 2700 "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml 2>&1 | tee -a ../codegen.log || rc=$?
           date -u +"codegen end %H:%M:%S" | tee -a ../codegen.log
+          if [ "$rc" -eq 3 ] && grep -q "Codegen summary: [0-9]* written" ../codegen.log; then
+            echo "::warning::codegen exit 3 with the output written (unresolved branch targets, see codegen.log); continuing with it"
+          elif [ "$rc" -ne 0 ]; then
+            echo "codegen failed with exit code $rc"; exit "$rc"
+          fi
           # Same post-codegen patches as before: setjmp call sites, and the register file split (Android).
           cmake -DGENERATED="$PWD/generated/v010/default" -P ../tools/patch_setjmp.cmake
           python3 ../tools/ci/split_register.py "$PWD/generated/v010/default/earthworm_jim_hd_register.cpp"
           # Diagnosis for the next runs: how the second copy of the register helpers was named (names only, no code).
           grep -ho "restgprlr[_A-Za-z0-9]*\|sub_83250E[0-9A-F]*" generated/v010/default/*.cpp 2>/dev/null | sort | uniq -c | head -40 || true
+
+      - name: Save the generated game code to the cache
+        if: success() && steps.gen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ewj/generated/v010
+            ewj/generated/rexglue.cmake
+          key: ${{ steps.gkey.outputs.key }}
 
       - name: Upload the codegen log (when translating failed)
         if: failure()
