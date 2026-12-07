@@ -326,6 +326,33 @@ jobs:
             fi
           done
 
+      # Debugging aid: the translated game code (C++ per function, from the codegen or the cache) as a downloadable zip,
+      # so a guest crash address can be traced to its function. Runs even when the build below fails.
+      - name: Package the generated game code for debugging
+        if: always()
+        run: |
+          set -o pipefail
+          if [ ! -d ewj/generated/v010 ]; then
+            echo "::warning::No hay código generado en ewj/generated/v010; nada que empaquetar"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ewj-debug"
+          cp -r ewj/generated/v010 "$RUNNER_TEMP/ewj-debug/generated-v010"
+          [ -f ewj/generated/rexglue.cmake ] && cp ewj/generated/rexglue.cmake "$RUNNER_TEMP/ewj-debug/"
+          [ -f codegen.log ] && cp codegen.log "$RUNNER_TEMP/ewj-debug/"
+          cd "$RUNNER_TEMP/ewj-debug"
+          zip -qr "$GITHUB_WORKSPACE/ewj-generated-v010.zip" .
+          ls -la "$GITHUB_WORKSPACE/ewj-generated-v010.zip"
+
+      - name: Upload the generated game code (debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewj-generated-v010-debug
+          path: ewj-generated-v010.zip
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
         env:
