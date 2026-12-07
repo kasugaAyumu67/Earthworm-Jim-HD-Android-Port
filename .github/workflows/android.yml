@@ -301,7 +301,12 @@ jobs:
           for f in ewj/generated/rexglue.cmake ewj/generated/v010/rexglue.cmake; do
             if [ -f "$f" ]; then
               echo "== $f"
-              grep -n -i "add_custom_command\|COMMAND\|DEPENDS\|OUTPUT\|MAIN_DEPENDENCY\|manifest\|codegen\|rexglue_setup_target" "$f" | cut -c1-240 | head -120 || true
+              echo "-- line count: $(wc -l < "$f")"
+              echo "-- macro rexglue_setup_target and the codegen rule (CMake glue only):"
+              start=$(grep -n "macro(rexglue_setup_target" "$f" | head -1 | cut -d: -f1)
+              if [ -n "$start" ]; then sed -n "$((start-3)),$((start+75))p" "$f" | cut -c1-240; fi
+              echo "-- the rest of the glue (target and library lines only):"
+              grep -n -i "add_library\|target_link\|add_custom\|set_target\|add_executable\|rex::" "$f" | cut -c1-200 | head -60 || true
             else
               echo "== $f does not exist"
             fi
