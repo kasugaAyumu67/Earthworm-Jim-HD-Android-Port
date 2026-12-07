@@ -671,3 +671,23 @@ Pendiente, en este orden:
    engancharlas por dirección.
 3. Sin el `abi_helpers.cpp`, las funciones de 4 bytes ejecutan el comportamiento que genera el codegen, y el juego
    puede fallar al salir de una función con varios registros guardados.
+
+## Ejecución del 7 de diciembre: las 18 entradas de restgpr hacen que el codegen no termine
+
+Con `0x83250E68`..`0x83250EAC` declaradas como `{ size = 4 }`, el codegen llegó a la fase `Validate` y se quedó ahí hasta
+el límite de 45 min (el paso se cancela; sin la declaración, la ejecución anterior terminó en unos 21 min). Por eso se
+quitan: `overrides_v010.toml` vuelve a la versión original.
+
+Consecuencia: el codegen vuelve a devolver código 3 por los 15 destinos sin resolver (`0x83250E74`..`0x83250EAC`). Ese
+problema sigue abierto y no se arregla declarando esas funciones de 4 bytes.
+
+Caché: el guardado de `.ccache-game` avisa «Path Validation Error» porque el juego nunca llegó a compilarse. No es un error
+del build.
+
+Lo que hace que cada build dure lo mismo es el codegen: se repite entero en cada ejecución. Opciones, pendientes de decisión:
+
+1. Cachear la salida del codegen (`generated/v010`) con clave basada en el SHA-1 del XEX, el manifiesto, los `.toml` de
+   análisis, los scripts de parche y la versión del host. Ahorra unos 21 min en cada build sin cambios. Problema: el código
+   generado está prohibido como artefacto en las notas del proyecto, y un caché de Actions lo guarda igual.
+2. Generar el código en el PC del usuario y no en CI. Requiere que el paso siga siendo reproducible y el resultado no vuelva
+   al repo.
