@@ -725,3 +725,15 @@ de v0.12. El archivo que genera v0.10 tiene otra firma, y no está en el repo. C
   coincidencia). Los trozos conservan las 5.000 llamadas y compilan con `g++ -fsyntax-only`. Reejecutarlo no hace nada.
 
 No se ha probado contra el archivo real de v0.10, que no está en el sandbox.
+
+## Octava ejecución (7 de diciembre): el codegen de CMake, no el nuestro
+
+- Caché del codegen: guardada (`codegen-v010-...`). Nuestro codegen tardó **1878 s (31 min)**.
+- El fallo ocurre en el build de CMake. `rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)` añade un paso propio de
+  codegen (`codegen.build.stamp`) que ejecuta `rexglue codegen earthworm_jim_hd_manifest.toml` dentro de
+  `ewj/android_v010/`. Ese manifiesto no existe en el zip; en el repo sí hay un archivo de configuración antiguo con ese
+  nombre, que el codegen rechaza: «is not a manifest: no [project] section».
+- Si ese paso se arregla sin más, CMake volvería a traducir el juego en cada build (20-30 min), y la caché de arriba no
+  serviría. Hay que impedir que el build llame al codegen, o que use la salida de nuestro paso.
+- Diagnóstico añadido: antes de compilar, el workflow imprime las líneas del glue del SDK (`sdk-android/lib/cmake/rexglue`)
+  que mencionan `codegen` o `manifest`, y si existe `ewj/android_v010/earthworm_jim_hd_manifest.toml`.
