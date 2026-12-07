@@ -627,3 +627,9 @@ guardado del caché. Falla el job `apk` al crear los stubs: `make_link_stubs.sh`
 `/home/runner/.setup-ndk/r28c/toolchains/...` (exit 127). Causa: `nttld/setup-ndk` con `local-cache: true` restauró el
 NDK desde su propia caché, con otro diseño de directorios; la descarga normal queda en `/opt/hostedtoolcache/ndk/r28c/x64`,
 que sí funcionó en el job del SDK. Corrección: quitar `local-cache` en los dos jobs que usan el NDK.
+
+## Ejecución del 6 de diciembre (quinta): el codegen se queda en «phase default.xex: Register»
+
+El log (captura del paso «Translate the game») llega hasta `phase default.xex: Register` y sin avance después de 2 min 12 s.
+No se sabe si está colgado o solo es lento; el paso no tenía límite de tiempo. Cambios: el codegen tiene un límite de 30
+min (`timeout 1500` dentro), y su log (`codegen.log`) se sube como artefacto `codegen-log` cuando falla.

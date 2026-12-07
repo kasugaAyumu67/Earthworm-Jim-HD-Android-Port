@@ -225,13 +225,26 @@ jobs:
           gradle-version: "8.9"
 
       - name: Translate the game (codegen, v0.10 manifest)
+        timeout-minutes: 30
         run: |
           host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
           cd ewj
-          "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml
+          # Logged to a file too, so the log survives if the step is cut off (uploaded on failure below).
+          set -o pipefail
+          date -u +"codegen start %H:%M:%S" | tee ../codegen.log
+          timeout --signal=KILL 1500 "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml 2>&1 | tee -a ../codegen.log
+          date -u +"codegen end %H:%M:%S" | tee -a ../codegen.log
           # Same post-codegen patches as before: setjmp call sites, and the register file split (Android).
           cmake -DGENERATED="$PWD/generated/v010/default" -P ../tools/patch_setjmp.cmake
           python3 ../tools/ci/split_register.py "$PWD/generated/v010/default/earthworm_jim_hd_register.cpp"
+
+      - name: Upload the codegen log (when translating failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codegen-log
+          path: codegen.log
+          if-no-files-found: ignore
 
       - name: Restore the compiler cache for the game
         uses: actions/cache/restore@v4
