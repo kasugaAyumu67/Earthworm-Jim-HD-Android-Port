@@ -704,3 +704,24 @@ determina su salida: versión de ReXGlue, `CODEGEN_CACHE_REV`, SHA-1 del XEX, y 
 - Cada 21 min se ahorran cuando nada cambia. Para forzar una nueva traducción, sube `CODEGEN_CACHE_REV`.
 - El CMake de `android_v010` incluye `rexglue.cmake` desde `generated/v010/` o desde `generated/`, según cuál exista.
 - El código generado queda en el caché del repo, como se decidió. No se sube como artefacto.
+
+## Corrección del diagnóstico: el código 3 venía de split_register.py, no del codegen
+
+Log de la séptima ejecución (`logs_129051041051`): el codegen terminó bien (`Codegen summary: 477 written`,
+`Done in 1221.0s`). El fallo llegó después, en `tools/ci/split_register.py`:
+
+    split_register: expected one *_RegisterFunctions function in .../generated/v010/default/earthworm_jim_hd_register.cpp, found 0
+
+Por tanto, las 15 funciones sin resolver (`0x83250E74`..`0x83250EAC`) **no eran la causa del código 3**. Esa atribución
+fue un error mío. Esas funciones siguen sin resolver, pero el codegen no se detiene por ellas.
+
+Causa: el script esperaba la firma `void X_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {` de la plantilla
+de v0.12. El archivo que genera v0.10 tiene otra firma, y no está en el repo. Cambios en `tools/ci/split_register.py`:
+
+- Acepta cualquier `void *_RegisterFunctions(<un parámetro>) {`, con cualquier nombre de tipo y de parámetro. El cuerpo
+  sigue validándose: solo puede tener llamadas `SetFunction` sobre ese parámetro.
+- Si no encuentra la función, imprime las líneas que mencionan `RegisterFunctions`. El próximo log mostrará la firma real.
+- Probado con cuatro variantes sintéticas (la de v0.12, nombre de tipo distinto, espacios distintos y un caso sin
+  coincidencia). Los trozos conservan las 5.000 llamadas y compilan con `g++ -fsyntax-only`. Reejecutarlo no hace nada.
+
+No se ha probado contra el archivo real de v0.10, que no está en el sandbox.
