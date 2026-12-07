@@ -759,3 +759,28 @@ manifiesto y la salida dentro de `android_v010/`, no en `ewj/`.
 
 Diagnóstico añadido: imprime el cuerpo de `rexglue_setup_target` (solo código CMake del glue) y las líneas de los targets
 y librerías que crea. Con eso se puede sustituir por un target propio que compile el código traducido y use la caché.
+
+## Undécima corrección (7 de diciembre): el build de `android_v010` ya no llama al codegen
+
+Causa (log de la décima ejecución): `rexglue_setup_target()` del glue añade la regla `codegen.build.stamp` con
+`${CMAKE_CURRENT_SOURCE_DIR}`, es decir `ewj/android_v010/`. Ahí no están el manifiesto ni la salida, así que cada build
+volvía a traducir el juego (20-30 min) aunque la caché acertara, y el paso fallaba.
+
+Cambio en `ewj/android_v010/CMakeLists.txt`:
+
+- Ya no se llama a `rexglue_setup_target()`. El objeto `earthworm_jim_hd_recomp` se crea con las fuentes de
+  `generated/v010/default/sources.cmake` (o `REXGLUE_ENTRYPOINT_GENERATED_SOURCES` si ya viene definido), con los mismos
+  ajustes que hacía la macro (`rexglue_apply_target_settings`, `rexglue_apply_recomp_settings` con el PCH).
+- `rexglue_configure_target(earthworm_jim_hd GPU_PLUGINS xenos)` se mantiene, así que el punto de entrada SDL y el plugin
+  Xenos siguen igual.
+- Si no hay fuentes generadas, CMake falla con un mensaje claro en vez de intentar traducir.
+
+Comprobado: nada. No hay SDK, NDK ni `default.xex` en el sandbox. Hay que mirar en CI:
+
+- Que `generated/v010/default/sources.cmake` existe y define `GENERATED_SOURCES`. Si no, el build para con el mensaje de error
+  y el siguiente paso es ajustar la ruta a lo que escriba el codegen de v0.10.
+- Que el glue de v0.10 define `rexglue_apply_target_settings`, `rexglue_apply_recomp_settings` y `rexglue_configure_target`
+  (el log de la décima ejecución muestra las dos últimas y `rexglue_setup_target` llamando a las tres).
+- Que el `.so` resultante exporta `SDL_main` (ya lo comprueba el workflow).
+
+Si el codegen de CI produjo código, la caché (`codegen-v010-…`) se reutiliza y el build de CMake solo compila.
