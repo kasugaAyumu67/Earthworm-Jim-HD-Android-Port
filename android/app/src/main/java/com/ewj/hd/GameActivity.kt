@@ -29,6 +29,7 @@ class GameActivity : SDLActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val appRoot = EwjPaths.appRoot(this).apply { mkdirs() }
+        File(appRoot, "last-fault.txt").delete()
         try {
             // Settings, logs and the shader cache stay in the app's folder (the SDK reads this at startup).
             Os.setenv("REX_APP_FOLDER", appRoot.absolutePath, true)

@@ -81,11 +81,13 @@ class LauncherActivity : Activity() {
 
     private fun refresh() {
         val ready = GameImporter.isInstalled(gameDir)
-        status.text = when {
-            working -> status.text
-            ready -> "Juego instalado. Pulsa Jugar."
-            else -> "Falta el juego. Importa un ZIP con default.xex y los data*.dat " +
-                "(tu copia propia de Earthworm Jim HD, XBLA 1.0.0.11)."
+        if (!working) {
+            val base = if (ready) "Juego instalado. Pulsa Jugar." else
+                "Falta el juego. Importa un ZIP con default.xex y los data*.dat " +
+                    "(tu copia propia de Earthworm Jim HD, XBLA 1.0.0.11)."
+            // Written by the game's memory handler during the last run (SDK patch 0010), removed when a run starts.
+            val fault = File(EwjPaths.appRoot(this), "last-fault.txt")
+            status.text = if (fault.isFile) "$base\n\n${fault.readText().trim()}" else base
         }
         playButton.isEnabled = ready && !working
         importButton.isEnabled = !working
