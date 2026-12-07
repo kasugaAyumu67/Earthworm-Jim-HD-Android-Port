@@ -48,6 +48,9 @@ android {
     }
 
     sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+    // Extract the native libraries to the app's lib folder as real files. Inside the APK, the GPU plugin is
+    // "base.apk!/lib/..." and the runtime cannot find it there (log 2026-12-07: "GPU plugin 'xenos' not found").
+    packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets["main"].java.srcDir(sdlJavaDir)
 
     compileOptions {

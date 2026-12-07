@@ -807,3 +807,14 @@ Resultado de la ejecución siguiente (7 de diciembre, 11:27): el SDK compila y e
 `sdk-android/lib/librexgpu-xenos.so` tras `cmake --install`. El paso falló solo porque `cp` copiaba el archivo sobre
 sí mismo («are the same file»). Ahora copia solo si la ruta es distinta (`-ef`).
 Pendiente: confirmar que la siguiente ejecución llega al APK con el plugin dentro.
+
+## Decimotercera corrección (7 de diciembre): el plugin está en el APK, pero el runtime no lo encuentra
+
+El APK instalado (captura del 11:50) trae `lib/arm64-v8a/librexgpu-xenos.so` (48 MB). El empaquetado funciona. El runtime busca
+el plugin en `base.apk!/lib/arm64-v8a/`, una ruta dentro del APK. Las librerías empaquetadas sin extraer no son archivos normales
+en esa ruta. `libmain.so` y `librexruntime.so` cargan porque Android los abre con su cargador.
+
+Cambio en `android/app/build.gradle.kts`: `packaging { jniLibs { useLegacyPackaging = true } }`, para extraer las librerías nativas a
+la carpeta de la app como archivos reales.
+
+Pendiente de comprobar: que el plugin se encuentre al pulsar Jugar. Hipótesis, no verificada en el dispositivo.
