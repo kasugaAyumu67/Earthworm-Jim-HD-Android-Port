@@ -802,3 +802,8 @@ Cambios en `.github/workflows/android.yml`:
 
 Pendiente de comprobar en CI: el nombre y la ruta reales del plugin en el build de Android. Si la búsqueda no lo encuentra,
 el paso muestra la lista de `.so` y esa lista dice dónde está o si el SDK no lo compila para Android.
+
+Resultado de la ejecución siguiente (7 de diciembre, 11:27): el SDK compila y el plugin ya está en
+`sdk-android/lib/librexgpu-xenos.so` tras `cmake --install`. El paso falló solo porque `cp` copiaba el archivo sobre
+sí mismo («are the same file»). Ahora copia solo si la ruta es distinta (`-ef`).
+Pendiente: confirmar que la siguiente ejecución llega al APK con el plugin dentro.

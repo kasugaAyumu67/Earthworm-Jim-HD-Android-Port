@@ -140,7 +140,11 @@ jobs:
             exit 1
           fi
           echo "Plugin Xenos: $plugin"
-          cp "$plugin" sdk-android/lib/librexgpu-xenos.so
+          # The install already puts it there (CI run 2026-12-07); copy only when it is somewhere else.
+          if [ ! "$plugin" -ef sdk-android/lib/librexgpu-xenos.so ]; then
+            cp "$plugin" sdk-android/lib/librexgpu-xenos.so
+          fi
+          test -f sdk-android/lib/librexgpu-xenos.so
 
       # The SDK's own build makes SDL3 static (libSDL3.a) and ignores SDL_SHARED. SDLActivity needs the shared
       # library (its JNI functions live in it), so SDL is built again from the SDK's copy of the source, as a
