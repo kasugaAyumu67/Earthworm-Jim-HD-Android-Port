@@ -87,7 +87,9 @@ class LauncherActivity : Activity() {
                     "(tu copia propia de Earthworm Jim HD, XBLA 1.0.0.11)."
             // Written by the game's memory handler during the last run (SDK patch 0010), removed when a run starts.
             val fault = File(EwjPaths.appRoot(this), "last-fault.txt")
-            status.text = if (fault.isFile) "$base\n\n${fault.readText().trim()}" else base
+            val calls = File(EwjPaths.appRoot(this), "bogus-calls.txt")
+            val extra = if (calls.isFile) "\n\n" + calls.readLines().take(8).joinToString("\n") else ""
+            status.text = (if (fault.isFile) "$base\n\n${fault.readText().trim()}" else base) + extra
         }
         playButton.isEnabled = ready && !working
         importButton.isEnabled = !working

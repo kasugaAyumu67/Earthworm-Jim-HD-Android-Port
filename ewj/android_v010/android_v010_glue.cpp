@@ -141,8 +141,9 @@ void LogBogusCall(uint32_t lr, uint32_t r3, uint32_t r4) {
 
 REX_EXTERN(__imp__sub_82DA84B0);
 REX_HOOK_RAW(sub_82DA84B0) {
+  // The first 16 calls, whatever r4 is: if this file never appears, the hook is not reached at all.
   static int logged = 0;
-  if (ctx.r4.u32 < 0x10000 && logged < 16) {
+  if (logged < 16) {
     ++logged;
     ewj::android::LogBogusCall(static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
   }
