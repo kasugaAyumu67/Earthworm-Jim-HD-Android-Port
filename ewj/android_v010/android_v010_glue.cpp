@@ -14,7 +14,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
+#include <string>
 
 #include "../src/rex_compat.h"
 
@@ -120,5 +123,30 @@ JNIEXPORT jboolean JNICALL Java_com_ewj_hd_NativeBridge_probeGpuNative(JNIEnv*, 
 }
 
 }  // extern "C"
+
+// Diagnostic (EWJ). sub_82DA84B0 reads 36(r4) and r4 arrives as 0xD8 (last-fault.txt: the 0xFC read). Its caller is an
+// indirect call, so the return address (ctx.lr at entry, the value the caller set before bctrl) names it. The first 16
+// calls with a small r4 go to bogus-calls.txt in the app folder: return address, r3, r4.
+namespace ewj::android {
+void LogBogusCall(uint32_t lr, uint32_t r3, uint32_t r4) {
+  const char* folder = std::getenv("REX_APP_FOLDER");
+  if (!folder || !*folder) return;
+  const std::string path = std::string(folder) + "/bogus-calls.txt";
+  if (FILE* f = std::fopen(path.c_str(), "a")) {
+    std::fprintf(f, "return address 0x%08X, r3 0x%08X, r4 0x%08X\n", lr, r3, r4);
+    std::fclose(f);
+  }
+}
+}  // namespace ewj::android
+
+REX_EXTERN(__imp__sub_82DA84B0);
+REX_HOOK_RAW(sub_82DA84B0) {
+  static int logged = 0;
+  if (ctx.r4.u32 < 0x10000 && logged < 16) {
+    ++logged;
+    ewj::android::LogBogusCall(static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+  }
+  __imp__sub_82DA84B0(ctx, base);
+}
 
 #endif  // __ANDROID__

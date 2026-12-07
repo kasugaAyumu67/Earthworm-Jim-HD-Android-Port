@@ -326,6 +326,33 @@ jobs:
             fi
           done
 
+      # Debugging aid: the translated game code (C++ per function, from the codegen or the cache) as a downloadable zip,
+      # so a guest crash address can be traced to its function. Runs even when the build below fails.
+      - name: Package the generated game code for debugging
+        if: always()
+        run: |
+          set -o pipefail
+          if [ ! -d ewj/generated/v010 ]; then
+            echo "::warning::No hay código generado en ewj/generated/v010; nada que empaquetar"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ewj-debug"
+          cp -r ewj/generated/v010 "$RUNNER_TEMP/ewj-debug/generated-v010"
+          [ -f ewj/generated/rexglue.cmake ] && cp ewj/generated/rexglue.cmake "$RUNNER_TEMP/ewj-debug/"
+          [ -f codegen.log ] && cp codegen.log "$RUNNER_TEMP/ewj-debug/"
+          cd "$RUNNER_TEMP/ewj-debug"
+          zip -qr "$GITHUB_WORKSPACE/ewj-generated-v010.zip" .
+          ls -la "$GITHUB_WORKSPACE/ewj-generated-v010.zip"
+
+      - name: Upload the generated game code (debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewj-generated-v010-debug
+          path: ewj-generated-v010.zip
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
         env:
@@ -358,6 +385,17 @@ jobs:
           cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
           test -f "$JNI/librexgpu-xenos.so" || { echo "Falta librexgpu-xenos.so en el APK: el juego no encuentra el plugin Xenos"; exit 1; }
           ls -la "$JNI"
+
+      # Debugging aid: the unstripped libmain.so, so the host pc in "Access violation at host pc" lines (SDK patch 0010)
+      # can be turned into a function name with llvm-addr2line.
+      - name: Upload the unstripped libmain.so (debugging)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ewj-libmain-unstripped-v010
+          path: ewj/android_v010/out/**/libmain.so
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Save the compiler cache (also when the build failed)
         if: always()
