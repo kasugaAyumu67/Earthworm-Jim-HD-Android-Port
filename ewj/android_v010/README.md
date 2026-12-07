@@ -39,6 +39,8 @@ El workflow `.github/workflows/android.yml`:
 
 ## Pendiente (en orden)
 
+0. **Hecho (7 dic.):** CMake ya no usa la regla de codegen de `rexglue_setup_target()` (la ruta era la de esta carpeta y
+   retraducía el juego en cada build). El código traducido se compila desde `generated/v010/default`. Falta comprobarlo en CI.
 1. **Segunda copia de los helpers de registros (`0x83250E20..`).** v0.10 registra solo la primera. En v0.9 se
    declaraban 18 entradas y se reemplazaban en `abi_helpers.cpp`. Esa lista ya no está en el repo. Hay que
    recuperarla antes de que el codegen llegue a una llamada de cola a esa copia (el log de codegen lo dirá).
