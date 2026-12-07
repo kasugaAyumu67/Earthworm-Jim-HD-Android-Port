@@ -1,17 +1,18 @@
-From 454edcbe9a2c28dc23fcee12e056073c8944848f Mon Sep 17 00:00:00 2001
+From b100c309aa70744445ad53c651c390501a4b8937 Mon Sep 17 00:00:00 2001
 From: ewj <ewj@local>
 Date: Mon, 7 Dec 2026 16:10:58 +0000
-Subject: [PATCH] Android: Mali without vertexPipelineStoresAndAtomics keeps
- running (memexport skipped)
+Subject: [PATCH] Android: Mali without vertexPipelineStoresAndAtomics or
+ fillModeNonSolid keeps running
 
 Mali GPUs (Mali-G925 on the Poco X8 Pro Max, among others) don't expose
-vertexPipelineStoresAndAtomics. On Android the device is no longer rejected
-at selection, the command processor no longer fails init, and vertex-shader
-memexport draws are skipped instead of failing. Desktop behaviour unchanged.
+vertexPipelineStoresAndAtomics or fillModeNonSolid. On Android the device is no
+longer rejected at selection, the command processor no longer fails init,
+vertex-shader memexport draws are skipped, and fillModeNonSolid defaults off
+(solid-fill fallback). Desktop behaviour unchanged.
 ---
  src/graphics/vulkan/command_processor.cpp | 13 ++++++++++++-
- src/ui/vulkan/vulkan_device.cpp           |  9 +++++++++
- 2 files changed, 21 insertions(+), 1 deletion(-)
+ src/ui/vulkan/vulkan_device.cpp           | 13 ++++++++++++-
+ 2 files changed, 24 insertions(+), 2 deletions(-)
 
 diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
 index 001f36b..7f042ac 100644
@@ -54,10 +55,21 @@ index 001f36b..7f042ac 100644
  
    // Pixel shader analysis.
 diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
-index 8197bb4..edcad0a 100644
+index 8197bb4..9e308c7 100644
 --- a/src/ui/vulkan/vulkan_device.cpp
 +++ b/src/ui/vulkan/vulkan_device.cpp
-@@ -117,11 +117,20 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+@@ -36,7 +36,9 @@ REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, !REX_PLATFORM_MAC, "UI/Vulka
+                     "Require geometryShader support for Vulkan GPU emulation (disable to allow "
+                     "fallback primitive emulation paths)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+-REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !REX_PLATFORM_MAC, "UI/Vulkan",
++// Mali (Android) doesn't expose fillModeNonSolid either: default it off there, like on macOS, so the solid-fill
++// fallback for line and point polygon modes is used.
++REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !REX_PLATFORM_MAC && !REX_PLATFORM_ANDROID, "UI/Vulkan",
+                     "Require fillModeNonSolid support for Vulkan GPU emulation (disable to "
+                     "allow fallback to solid fill for line/point polygon modes)")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+@@ -117,11 +119,20 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
        return nullptr;
      }
      if (!supported_features.vertexPipelineStoresAndAtomics) {

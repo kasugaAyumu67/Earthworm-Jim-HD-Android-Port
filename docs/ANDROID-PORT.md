@@ -830,8 +830,11 @@ dentro de `#if REX_PLATFORM_ANDROID`; escritorio no cambia:
 - `src/ui/vulkan/vulkan_device.cpp`: en Android no descarta la GPU por falta de la feature.
 - `src/graphics/vulkan/command_processor.cpp`: no falla la inicialización por esa feature, y los draws con
   memexport desde el vertex shader se saltan en vez de fallar.
+- `src/ui/vulkan/vulkan_device.cpp` (cvar `vulkan_require_fill_mode_non_solid`): en Android vale `false` por defecto.
+  Es el siguiente chequeo que falla en el Mali-G925 (lo vimos en el port de Sonic 4, log del 30 de noviembre).
 
-Referencias: pinyon-shift issue #718 (Mali-G710, mismo enfoque), Liberty360 (Mali-G710) y LASRecompAndroid #22.
+Referencias: el port de Sonic 4 en este mismo Poco (sdk/ de su repo, fork de ReXGlue v0.10.0, que ya corre con
+esta GPU), pinyon-shift issue #718 (Mali-G710, mismo enfoque), Liberty360 (Mali-G710) y LASRecompAndroid #22.
 
 Verificado: el parche aplica con `git am` tras los 7 de Rayman sobre el tag v0.10.0. NO compilado (faltan
 submódulos fmt, Vulkan headers y glslang en el sandbox). Pendiente: probar en el Poco.
