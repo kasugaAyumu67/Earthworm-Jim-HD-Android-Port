@@ -36,7 +36,7 @@ env:
   XEX_SHA1: "62D9D28A3BCE42843607C26AB4B200E91CB31203"
   XEX_SIZE: "26726400"
   # Bump this to rebuild the SDK cache (e.g. after changing how the SDK is built).
-  SDK_CACHE_REV: "sdl-standalone-1"
+  SDK_CACHE_REV: "sdl-standalone-2"  # 2: the Xenos GPU plugin is staged into sdk-android/lib (see the SDK step)
   # Bump to force a new translation of the game (the generated code is cached, see the apk job).
   CODEGEN_CACHE_REV: "1"
 
@@ -131,6 +131,16 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=$PWD/sdk-android
           cmake --build sdk-build -j "$(nproc)"
           cmake --install sdk-build
+          # The game loads the GPU plugin from the APK's lib folder as librexgpu-xenos.so ("GPU plugin 'xenos' not
+          # found" otherwise, CI run 2026-12-07). Stage it there, from wherever the build wrote it.
+          plugin=$(find sdk-build sdk-android -name '*rexgpu*xenos*.so' | head -1)
+          if [ -z "$plugin" ]; then
+            echo "No se encontró el plugin Xenos (*rexgpu*xenos*.so) en sdk-build ni en sdk-android. Lista de .so:"
+            find sdk-build sdk-android -name '*.so' | head -80
+            exit 1
+          fi
+          echo "Plugin Xenos: $plugin"
+          cp "$plugin" sdk-android/lib/librexgpu-xenos.so
 
       # The SDK's own build makes SDL3 static (libSDL3.a) and ignores SDL_SHARED. SDLActivity needs the shared
       # library (its JNI functions live in it), so SDL is built again from the SDK's copy of the source, as a
@@ -207,8 +217,7 @@ jobs:
             ewj/generated/rexglue.cmake
           key: ${{ steps.gkey.outputs.key }}
 
-      - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
-        if: steps.gen.outputs.cache-hit != 'true'
+      - name: Host ReXGlue v0.10.0 (CMake runs it too, even when the codegen cache hits)
         run: |
           mkdir -p tools/rexglue
           if ! wget -q -O /tmp/rexglue-linux.zip \
@@ -297,6 +306,22 @@ jobs:
           restore-keys: |
             ccache-game-
 
+      - name: Diagnosis - the codegen rule in the generated glue (rule lines only, no game code)
+        run: |
+          for f in ewj/generated/rexglue.cmake ewj/generated/v010/rexglue.cmake; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              echo "-- line count: $(wc -l < "$f")"
+              echo "-- macro rexglue_setup_target and the codegen rule (CMake glue only):"
+              start=$(grep -n "macro(rexglue_setup_target" "$f" | head -1 | cut -d: -f1)
+              if [ -n "$start" ]; then sed -n "$((start-3)),$((start+75))p" "$f" | cut -c1-240; fi
+              echo "-- the rest of the glue (target and library lines only):"
+              grep -n -i "add_library\|target_link\|add_custom\|set_target\|add_executable\|rex::" "$f" | cut -c1-200 | head -60 || true
+            else
+              echo "== $f does not exist"
+            fi
+          done
+
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
         env:
@@ -327,6 +352,7 @@ jobs:
           # The SDK's shared libraries (SDL3 included) and the C++ runtime.
           find sdk-android -name 'lib*.so' -exec cp -n {} "$JNI"/ \;
           cp -n "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI"/
+          test -f "$JNI/librexgpu-xenos.so" || { echo "Falta librexgpu-xenos.so en el APK: el juego no encuentra el plugin Xenos"; exit 1; }
           ls -la "$JNI"
 
       - name: Save the compiler cache (also when the build failed)

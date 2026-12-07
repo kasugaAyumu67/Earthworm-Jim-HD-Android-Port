@@ -704,3 +704,101 @@ determina su salida: versión de ReXGlue, `CODEGEN_CACHE_REV`, SHA-1 del XEX, y 
 - Cada 21 min se ahorran cuando nada cambia. Para forzar una nueva traducción, sube `CODEGEN_CACHE_REV`.
 - El CMake de `android_v010` incluye `rexglue.cmake` desde `generated/v010/` o desde `generated/`, según cuál exista.
 - El código generado queda en el caché del repo, como se decidió. No se sube como artefacto.
+
+## Corrección del diagnóstico: el código 3 venía de split_register.py, no del codegen
+
+Log de la séptima ejecución (`logs_129051041051`): el codegen terminó bien (`Codegen summary: 477 written`,
+`Done in 1221.0s`). El fallo llegó después, en `tools/ci/split_register.py`:
+
+    split_register: expected one *_RegisterFunctions function in .../generated/v010/default/earthworm_jim_hd_register.cpp, found 0
+
+Por tanto, las 15 funciones sin resolver (`0x83250E74`..`0x83250EAC`) **no eran la causa del código 3**. Esa atribución
+fue un error mío. Esas funciones siguen sin resolver, pero el codegen no se detiene por ellas.
+
+Causa: el script esperaba la firma `void X_RegisterFunctions(rex::kernel::IFunctionRegistrar* registrar) {` de la plantilla
+de v0.12. El archivo que genera v0.10 tiene otra firma, y no está en el repo. Cambios en `tools/ci/split_register.py`:
+
+- Acepta cualquier `void *_RegisterFunctions(<un parámetro>) {`, con cualquier nombre de tipo y de parámetro. El cuerpo
+  sigue validándose: solo puede tener llamadas `SetFunction` sobre ese parámetro.
+- Si no encuentra la función, imprime las líneas que mencionan `RegisterFunctions`. El próximo log mostrará la firma real.
+- Probado con cuatro variantes sintéticas (la de v0.12, nombre de tipo distinto, espacios distintos y un caso sin
+  coincidencia). Los trozos conservan las 5.000 llamadas y compilan con `g++ -fsyntax-only`. Reejecutarlo no hace nada.
+
+No se ha probado contra el archivo real de v0.10, que no está en el sandbox.
+
+## Octava ejecución (7 de diciembre): el codegen de CMake, no el nuestro
+
+- Caché del codegen: guardada (`codegen-v010-...`). Nuestro codegen tardó **1878 s (31 min)**.
+- El fallo ocurre en el build de CMake. `rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)` añade un paso propio de
+  codegen (`codegen.build.stamp`) que ejecuta `rexglue codegen earthworm_jim_hd_manifest.toml` dentro de
+  `ewj/android_v010/`. Ese manifiesto no existe en el zip; en el repo sí hay un archivo de configuración antiguo con ese
+  nombre, que el codegen rechaza: «is not a manifest: no [project] section».
+- Si ese paso se arregla sin más, CMake volvería a traducir el juego en cada build (20-30 min), y la caché de arriba no
+  serviría. Hay que impedir que el build llame al codegen, o que use la salida de nuestro paso.
+- Diagnóstico añadido: antes de compilar, el workflow imprime las líneas del glue del SDK (`sdk-android/lib/cmake/rexglue`)
+  que mencionan `codegen` o `manifest`, y si existe `ewj/android_v010/earthworm_jim_hd_manifest.toml`.
+
+## Novena ejecución (7 de diciembre, tarde): la caché del codegen acierta; el build de CMake sigue llamando al codegen
+
+- **Caché del código generado: acierta** (`Cache hit ... restored successfully`). La traducción ya no se repite.
+- Falla el paso `libmain.so` con código 126: CMake intenta ejecutar `$PWD` (un directorio) como `rexglue`. Causa: el paso
+  «Host ReXGlue» tenía `if: cache-hit != 'true'`, así que con la caché del codegen no se descargaba el binario. Corregido:
+  el host se descarga siempre.
+- La regla del codegen de CMake no está en el SDK instalado (`sdk-android/lib/cmake/rexglue` solo tiene targets). Está en el
+  `rexglue.cmake` que genera el propio codegen (`ewj/generated/rexglue.cmake`), que `CMakeLists.txt` incluye. Por eso CMake
+  vuelve a traducir el juego en cada build aunque la caché acierte. Diagnóstico añadido: imprime solo las líneas de reglas
+  (`COMMAND`, `DEPENDS`, `OUTPUT`), no código del juego.
+
+## Décima ejecución (7 de diciembre): la regla del codegen de CMake choca con nuestro diseño
+
+Del log de la novena ejecución: el `rexglue.cmake` generado define `rexglue_setup_target` y añade el target
+`earthworm_jim_hd_codegen`, que ejecuta `rex::rexglue codegen ${CMAKE_CURRENT_SOURCE_DIR}/earthworm_jim_hd_manifest.toml`
+con salida en `android_v010/generated/v010/default/codegen.build.stamp`. Esa regla se usa como dependencia del target del
+juego, así que CMake vuelve a traducir el juego en cada build, aunque la caché del codegen acierte. Además espera el
+manifiesto y la salida dentro de `android_v010/`, no en `ewj/`.
+
+Diagnóstico añadido: imprime el cuerpo de `rexglue_setup_target` (solo código CMake del glue) y las líneas de los targets
+y librerías que crea. Con eso se puede sustituir por un target propio que compile el código traducido y use la caché.
+
+## Undécima corrección (7 de diciembre): el build de `android_v010` ya no llama al codegen
+
+Causa (log de la décima ejecución): `rexglue_setup_target()` del glue añade la regla `codegen.build.stamp` con
+`${CMAKE_CURRENT_SOURCE_DIR}`, es decir `ewj/android_v010/`. Ahí no están el manifiesto ni la salida, así que cada build
+volvía a traducir el juego (20-30 min) aunque la caché acertara, y el paso fallaba.
+
+Cambio en `ewj/android_v010/CMakeLists.txt`:
+
+- Ya no se llama a `rexglue_setup_target()`. El objeto `earthworm_jim_hd_recomp` se crea con las fuentes de
+  `generated/v010/default/sources.cmake` (o `REXGLUE_ENTRYPOINT_GENERATED_SOURCES` si ya viene definido), con los mismos
+  ajustes que hacía la macro (`rexglue_apply_target_settings`, `rexglue_apply_recomp_settings` con el PCH).
+- `rexglue_configure_target(earthworm_jim_hd GPU_PLUGINS xenos)` se mantiene, así que el punto de entrada SDL y el plugin
+  Xenos siguen igual.
+- Si no hay fuentes generadas, CMake falla con un mensaje claro en vez de intentar traducir.
+
+Comprobado: nada. No hay SDK, NDK ni `default.xex` en el sandbox. Hay que mirar en CI:
+
+- Que `generated/v010/default/sources.cmake` existe y define `GENERATED_SOURCES`. Si no, el build para con el mensaje de error
+  y el siguiente paso es ajustar la ruta a lo que escriba el codegen de v0.10.
+- Que el glue de v0.10 define `rexglue_apply_target_settings`, `rexglue_apply_recomp_settings` y `rexglue_configure_target`
+  (el log de la décima ejecución muestra las dos últimas y `rexglue_setup_target` llamando a las tres).
+- Que el `.so` resultante exporta `SDL_main` (ya lo comprueba el workflow).
+
+Si el codegen de CI produjo código, la caché (`codegen-v010-…`) se reutiliza y el build de CMake solo compila.
+
+## Duodécima corrección (7 de diciembre): el plugin Xenos no estaba en el APK
+
+Log del juego (`rayman.log`, el archivo de log del runtime): `GPU plugin 'xenos' not found at …base.apk!/lib/arm64-v8a/librexgpu-xenos.so`.
+Tras eso, `SDL_main` vuelve en unos 8 ms. Es la causa del «se abre y se cierra» al pulsar Jugar, no un crash.
+
+Causa: `rexglue_configure_target(... GPU_PLUGINS xenos)` no dejó `librexgpu-xenos.so` en el APK. El paso que copia `lib*.so` del
+SDK no lo encontró, porque el SDK no lo instala en `sdk-android/lib`.
+
+Cambios en `.github/workflows/android.yml`:
+
+- Tras `cmake --install sdk-build`, busca `*rexgpu*xenos*.so` en `sdk-build` y `sdk-android`, lo copia a
+  `sdk-android/lib/librexgpu-xenos.so` y falla con la lista de `.so` si no aparece.
+- `SDK_CACHE_REV` pasa a `sdl-standalone-2`, para no reutilizar un SDK en caché sin el plugin.
+- Antes de Gradle, comprueba que `jniLibs/arm64-v8a/librexgpu-xenos.so` existe.
+
+Pendiente de comprobar en CI: el nombre y la ruta reales del plugin en el build de Android. Si la búsqueda no lo encuentra,
+el paso muestra la lista de `.so` y esa lista dice dónde está o si el SDK no lo compila para Android.
