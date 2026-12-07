@@ -36,13 +36,38 @@ if(REXGLUE_HOST_TOOL)
         IMPORTED_LOCATION "${REXGLUE_HOST_TOOL}")
 endif()
 
-# SDLActivity loads libmain.so and calls SDL_main in it (rexglue_setup_target adds the SDK's SDL entry point).
+# Translated code: CI runs the codegen (and caches it) before CMake, into ewj/generated/v010/default.
+# rexglue_setup_target() is NOT used: its codegen rule expects the manifest and the stamp next to this
+# CMakeLists (android_v010/), so every build re-ran the translation and failed (CI run, 2026-12-07).
+# The compile part of the macro is repeated here without that rule.
+set(EWJ_V010_GEN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../generated/v010/default")
+if(NOT REXGLUE_ENTRYPOINT_GENERATED_SOURCES AND EXISTS "${EWJ_V010_GEN_DIR}/sources.cmake")
+    include("${EWJ_V010_GEN_DIR}/sources.cmake")
+    set(REXGLUE_ENTRYPOINT_GENERATED_SOURCES ${GENERATED_SOURCES})
+endif()
+if(NOT REXGLUE_ENTRYPOINT_GENERATED_SOURCES)
+    message(FATAL_ERROR "No generated sources for v0.10 in ${EWJ_V010_GEN_DIR}: run the codegen (CI step 'Translate the game') first.")
+endif()
+set(REXGLUE_ENTRYPOINT_INCLUDE_DIR "${EWJ_V010_GEN_DIR}")
+
+add_library(earthworm_jim_hd_recomp OBJECT ${REXGLUE_ENTRYPOINT_GENERATED_SOURCES})
+target_include_directories(earthworm_jim_hd_recomp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${REXGLUE_ENTRYPOINT_INCLUDE_DIR})
+target_link_libraries(earthworm_jim_hd_recomp PRIVATE rex::runtime)
+rexglue_apply_target_settings(earthworm_jim_hd_recomp)
+rexglue_apply_recomp_settings(earthworm_jim_hd_recomp
+    "${REXGLUE_ENTRYPOINT_INCLUDE_DIR}/earthworm_jim_hd_pch.h")
+
+# SDLActivity loads libmain.so and calls SDL_main in it (rexglue_configure_target adds the SDK's SDL entry point).
 add_library(earthworm_jim_hd SHARED ${EWJ_V010_SOURCES})
 set_target_properties(earthworm_jim_hd PROPERTIES OUTPUT_NAME main)
 target_compile_definitions(earthworm_jim_hd PRIVATE EWJ_REX_V010=1)
-# "generated/v010/default/..." is spelled from the ewj/ folder (the manifest directory).
-target_include_directories(earthworm_jim_hd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
-
-rexglue_setup_target(earthworm_jim_hd GPU_PLUGINS xenos)
+target_include_directories(earthworm_jim_hd PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${REXGLUE_ENTRYPOINT_INCLUDE_DIR})
+target_link_libraries(earthworm_jim_hd PRIVATE earthworm_jim_hd_recomp rex::runtime)
+rexglue_configure_target(earthworm_jim_hd GPU_PLUGINS xenos)
 
 target_link_libraries(earthworm_jim_hd PRIVATE log android)
