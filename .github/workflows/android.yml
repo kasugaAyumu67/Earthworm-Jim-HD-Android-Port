@@ -1,7 +1,7 @@
 # Android APK for Earthworm Jim HD, on ReXGlue v0.10.0 (upstream + android/sdk-patches, the base Rayman Origins,
 # NFSMW and Sonic 4 run on). The desktop build (v0.12) is not touched by this workflow.
 #
-# Jobs:
+# Jobs (setup-ndk runs without local-cache: its cached copy has another layout, and the toolchain path breaks, CI run of 2026-12-06):
 #   input  checks the secrets and downloads default.xex (fails in about a minute if they are wrong)
 #   sdk    builds ReXGlue v0.10.0 for Android and SDL3 as a shared library; cached, saved before anything can fail later
 #   apk    restores the SDK from the cache, translates the game, builds libmain.so and the APK
@@ -103,7 +103,6 @@ jobs:
         id: ndk
         with:
           ndk-version: ${{ env.NDK_VERSION }}
-          local-cache: true
 
       - name: Create the link stubs (libpthread.a, librt.a; bionic has them inside libc)
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -201,7 +200,6 @@ jobs:
         id: ndk
         with:
           ndk-version: ${{ env.NDK_VERSION }}
-          local-cache: true
 
       - name: Cache key for the SDK
         id: key

@@ -619,3 +619,11 @@ porque el caché solo se guarda al terminar bien. Ahora:
 - `concurrency` cancela la ejecución anterior de la misma rama al empujar de nuevo.
 
 Si cambias la forma de construir el SDK, sube `SDK_CACHE_REV` para invalidar el caché.
+
+## Ejecución del 6 de diciembre (cuarta): SDK en caché, falla el job apk
+
+Funciona: el job `input` (secretos y default.xex), el job `sdk` (SDK, SDL3 compartida, comprobación de bibliotecas) y el
+guardado del caché. Falla el job `apk` al crear los stubs: `make_link_stubs.sh` no encuentra `clang` en
+`/home/runner/.setup-ndk/r28c/toolchains/...` (exit 127). Causa: `nttld/setup-ndk` con `local-cache: true` restauró el
+NDK desde su propia caché, con otro diseño de directorios; la descarga normal queda en `/opt/hostedtoolcache/ndk/r28c/x64`,
+que sí funcionó en el job del SDK. Corrección: quitar `local-cache` en los dos jobs que usan el NDK.
