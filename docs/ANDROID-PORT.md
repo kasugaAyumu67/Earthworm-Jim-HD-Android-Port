@@ -748,3 +748,14 @@ No se ha probado contra el archivo real de v0.10, que no está en el sandbox.
   `rexglue.cmake` que genera el propio codegen (`ewj/generated/rexglue.cmake`), que `CMakeLists.txt` incluye. Por eso CMake
   vuelve a traducir el juego en cada build aunque la caché acierte. Diagnóstico añadido: imprime solo las líneas de reglas
   (`COMMAND`, `DEPENDS`, `OUTPUT`), no código del juego.
+
+## Décima ejecución (7 de diciembre): la regla del codegen de CMake choca con nuestro diseño
+
+Del log de la novena ejecución: el `rexglue.cmake` generado define `rexglue_setup_target` y añade el target
+`earthworm_jim_hd_codegen`, que ejecuta `rex::rexglue codegen ${CMAKE_CURRENT_SOURCE_DIR}/earthworm_jim_hd_manifest.toml`
+con salida en `android_v010/generated/v010/default/codegen.build.stamp`. Esa regla se usa como dependencia del target del
+juego, así que CMake vuelve a traducir el juego en cada build, aunque la caché del codegen acierte. Además espera el
+manifiesto y la salida dentro de `android_v010/`, no en `ewj/`.
+
+Diagnóstico añadido: imprime el cuerpo de `rexglue_setup_target` (solo código CMake del glue) y las líneas de los targets
+y librerías que crea. Con eso se puede sustituir por un target propio que compile el código traducido y use la caché.
