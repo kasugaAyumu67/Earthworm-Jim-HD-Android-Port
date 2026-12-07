@@ -7,7 +7,25 @@ setjmp_address = 0x83259AE0
 longjmp_address = 0x832596B0
 
 [functions]
-# OPEN (v0.10): the 18 register save/restore helpers of the second copy (0x83250E20..) were declared here in v0.9,
-# and their tail calls replaced by src/abi_helpers.cpp. v0.10 registers only the first copy, so this entry list has
-# to be recovered before the first codegen that reaches a tail call into that copy. The v0.12 overrides.toml
-# has the other splits that v0.12 finds by itself; they are not repeated here.
+# The second copy of the register helpers (the compiler's restgpr, 0x83250E20..). Each entry is 4 bytes. The 18 entries
+# from restgpr_14 at 0x83250E68 to restgpr_31 at 0x83250EAC are the destinations the codegen could not resolve (CI run of
+# 2026-12-07: "Unresolved b target" for 0x83250E74..0x83250EAC, codegen exit 3). Declaring each one gives it a name.
+# Their behaviour is the compiler's; the hand-written v0.12 versions (src/abi_helpers.cpp) are not compiled for v0.10 yet.
+0x83250E68 = { size = 4 }
+0x83250E6C = { size = 4 }
+0x83250E70 = { size = 4 }
+0x83250E74 = { size = 4 }
+0x83250E78 = { size = 4 }
+0x83250E7C = { size = 4 }
+0x83250E80 = { size = 4 }
+0x83250E84 = { size = 4 }
+0x83250E88 = { size = 4 }
+0x83250E8C = { size = 4 }
+0x83250E90 = { size = 4 }
+0x83250E94 = { size = 4 }
+0x83250E98 = { size = 4 }
+0x83250E9C = { size = 4 }
+0x83250EA0 = { size = 4 }
+0x83250EA4 = { size = 4 }
+0x83250EA8 = { size = 4 }
+0x83250EAC = { size = 4 }

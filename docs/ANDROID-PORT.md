@@ -655,3 +655,19 @@ Cambios de esta revisión:
 
 Pendiente: portar `abi_helpers.cpp` a `android_v010` (o declarar esas 15 direcciones en `overrides_v010.toml`), para que el
 codegen deje de devolver 3.
+
+## Arreglo del código 3 (después de la sexta ejecución)
+
+`overrides_v010.toml` declara las 18 entradas del segundo bloque de helpers (`0x83250E68`..`0x83250EAC`, de restgpr_14 a
+restgpr_31) como funciones de 4 bytes. Las 15 que el codegen no resolvía (`0x83250E74`..`0x83250EAC`) quedan cubiertas.
+La posición sale de la imagen: el bloque empieza en `0x83250E20` y las 18 entradas de restgpr encajan con los destinos
+sin resolver. No he podido ejecutarlo.
+
+Pendiente, en este orden:
+
+1. Confirmar que el codegen termina con código 0. Si no, el log dirá qué queda.
+2. Ver en el paso de codegen cómo se nombraron las funciones (la línea «grep» al final del paso). Si aparecen como
+   `__restgprlr_N_b`, el `abi_helpers.cpp` de v0.12 se puede portar tal cual; si aparecen como `sub_83250E..`, hay que
+   engancharlas por dirección.
+3. Sin el `abi_helpers.cpp`, las funciones de 4 bytes ejecutan el comportamiento que genera el codegen, y el juego
+   puede fallar al salir de una función con varios registros guardados.

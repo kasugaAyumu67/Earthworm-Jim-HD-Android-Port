@@ -246,6 +246,8 @@ jobs:
           # Same post-codegen patches as before: setjmp call sites, and the register file split (Android).
           cmake -DGENERATED="$PWD/generated/v010/default" -P ../tools/patch_setjmp.cmake
           python3 ../tools/ci/split_register.py "$PWD/generated/v010/default/earthworm_jim_hd_register.cpp"
+          # Diagnosis for the next runs: how the second copy of the register helpers was named (names only, no code).
+          grep -ho "restgprlr[_A-Za-z0-9]*\|sub_83250E[0-9A-F]*" generated/v010/default/*.cpp 2>/dev/null | sort | uniq -c | head -40 || true
 
       - name: Upload the codegen log (when translating failed)
         if: failure()
