@@ -839,3 +839,13 @@ esta GPU), pinyon-shift issue #718 (Mali-G710, mismo enfoque), Liberty360 (Mali-
 Verificado: el parche aplica con `git am` tras los 7 de Rayman sobre el tag v0.10.0. NO compilado (faltan
 submódulos fmt, Vulkan headers y glslang en el sandbox). Pendiente: probar en el Poco.
 Posible siguiente fallo en Mali: texturas BC1–BC5 (Mali no las soporta); Liberty360 y NFSMW las convierten en CPU.
+
+## Diagnóstico: memexport de vértices omitido en Mali (parche 0009, sin compilar)
+
+Los logs de `files.zip` muestran que tras arrancar la GPU (con el parche 0008) el hilo del juego entra en un bucle de
+«Unhandled guest access violation: read of guest 0x000000FC», una lectura de puntero nulo. Hipótesis: el juego depende
+de datos que solo escribe el memexport de vértices, que en Mali se omite.
+
+`0009-Android-log-skipped-vertex-memexport-draws.patch` registra los primeros 16 draws omitidos. Pendiente: compilar,
+ejecutar y comprobar si esos avisos aparecen justo antes de los `0xFC`. Si es así, el arreglo de fondo es emular el
+memexport de vértices en un pase de fragment shader (`fragmentStoresAndAtomics` sí está disponible en este Mali).
