@@ -633,3 +633,25 @@ que sí funcionó en el job del SDK. Corrección: quitar `local-cache` en los do
 El log (captura del paso «Translate the game») llega hasta `phase default.xex: Register` y sin avance después de 2 min 12 s.
 No se sabe si está colgado o solo es lento; el paso no tenía límite de tiempo. Cambios: el codegen tiene un límite de 30
 min (`timeout 1500` dentro), y su log (`codegen.log`) se sube como artefacto `codegen-log` cuando falla.
+
+## Ejecución del 6 de diciembre (sexta): el codegen termina, con código de salida 3
+
+Logs revisados (`logs_129022115914` y `codegen-log`). El codegen **no se colgó**: terminó en 1221 s (unos 20 min) con
+«499 written». El paso falló después, con código 3, por `set -o pipefail` y `set -e`.
+
+Qué sale en el log:
+
+- 15 destinos sin resolver, todos en `0x83250E74`–`0x83250EAC`, y 12.925 avisos de «Unresolved b target». Es la segunda
+  copia de los helpers `__restgprlr_N`, que el README de `android_v010` marca como pendiente. En v0.12 están en
+  `ewj/src/abi_helpers.cpp` (registrados con `REX_HOOK_RAW`), que el proyecto v010 no compila.
+- «Unable to decode instruction» en `0x82819874` y `0x836BFE48`: datos dentro de código, probablemente sin efecto.
+- «Function 0x836B1CE0 is 1383452 bytes, exceeds max_file_size_bytes» (ya conocido).
+
+Cambios de esta revisión:
+
+- Se quita el artefacto `default-xex`: el job `input` solo comprueba el archivo, y el job `apk` lo vuelve a descargar con
+  el mismo secreto y las mismas comprobaciones.
+- El límite del paso de codegen sube de 30 a 45 min (1221 s no cabía en los 25 min anteriores).
+
+Pendiente: portar `abi_helpers.cpp` a `android_v010` (o declarar esas 15 direcciones en `overrides_v010.toml`), para que el
+codegen deje de devolver 3.

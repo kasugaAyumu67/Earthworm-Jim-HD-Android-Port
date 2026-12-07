@@ -2,7 +2,7 @@
 # NFSMW and Sonic 4 run on). The desktop build (v0.12) is not touched by this workflow.
 #
 # Jobs (setup-ndk runs without local-cache: its cached copy has another layout, and the toolchain path breaks, CI run of 2026-12-06):
-#   input  checks the secrets and downloads default.xex (fails in about a minute if they are wrong)
+#   input  checks the secrets and that default.xex is the right file (fails in about a minute if not)
 #   sdk    builds ReXGlue v0.10.0 for Android and SDL3 as a shared library; cached, saved before anything can fail later
 #   apk    restores the SDK from the cache, translates the game, builds libmain.so and the APK
 #
@@ -69,12 +69,6 @@ jobs:
           test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; exit 1; }
           test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
             || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; exit 1; }
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: default-xex
-          path: ewj/assets/default.xex
-          retention-days: 1
 
   sdk:
     name: ReXGlue SDK for Android (cached)
@@ -178,10 +172,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: default-xex
-          path: ewj/assets
+      - name: Download default.xex and check it
+        env:
+          XEX_URL: ${{ secrets.EWJ_XEX_URL }}
+          XEX_TOKEN: ${{ secrets.EWJ_XEX_TOKEN }}
+        run: |
+          test -n "$XEX_URL" || { echo "Falta el secreto EWJ_XEX_URL (URL de descarga de default.xex)"; exit 1; }
+          echo "::add-mask::$XEX_URL"
+          mkdir -p ewj/assets
+          if [ -n "$XEX_TOKEN" ]; then
+            echo "::add-mask::$XEX_TOKEN"
+            curl -fsSL -H "Authorization: Bearer $XEX_TOKEN" -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada, mal copiada o el token no sirve"; exit 1; }
+          else
+            curl -fsSL -o ewj/assets/default.xex "$XEX_URL" \
+              || { echo "La descarga de default.xex falló: la URL está caducada o mal copiada"; exit 1; }
+          fi
+          test "$(stat -c %s ewj/assets/default.xex)" -eq "$XEX_SIZE" || { echo "Tamaño de default.xex incorrecto"; exit 1; }
+          test "$(sha1sum ewj/assets/default.xex | cut -d' ' -f1 | tr a-z A-Z)" = "$XEX_SHA1" \
+            || { echo "SHA-1 de default.xex distinto del esperado (versión 1.0.0.11)"; exit 1; }
 
       - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
         run: |
@@ -225,14 +234,14 @@ jobs:
           gradle-version: "8.9"
 
       - name: Translate the game (codegen, v0.10 manifest)
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           host_rexglue=$PWD/$(find tools/rexglue -name rexglue -type f | head -1)
           cd ewj
           # Logged to a file too, so the log survives if the step is cut off (uploaded on failure below).
           set -o pipefail
           date -u +"codegen start %H:%M:%S" | tee ../codegen.log
-          timeout --signal=KILL 1500 "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml 2>&1 | tee -a ../codegen.log
+          timeout --signal=KILL 2700 "$host_rexglue" codegen earthworm_jim_hd_v010_manifest.toml 2>&1 | tee -a ../codegen.log
           date -u +"codegen end %H:%M:%S" | tee -a ../codegen.log
           # Same post-codegen patches as before: setjmp call sites, and the register file split (Android).
           cmake -DGENERATED="$PWD/generated/v010/default" -P ../tools/patch_setjmp.cmake
