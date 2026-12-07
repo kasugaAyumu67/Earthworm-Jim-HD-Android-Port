@@ -207,8 +207,7 @@ jobs:
             ewj/generated/rexglue.cmake
           key: ${{ steps.gkey.outputs.key }}
 
-      - name: Host ReXGlue v0.10.0 (codegen runs on this Linux runner)
-        if: steps.gen.outputs.cache-hit != 'true'
+      - name: Host ReXGlue v0.10.0 (CMake runs it too, even when the codegen cache hits)
         run: |
           mkdir -p tools/rexglue
           if ! wget -q -O /tmp/rexglue-linux.zip \
@@ -297,10 +296,16 @@ jobs:
           restore-keys: |
             ccache-game-
 
-      - name: Diagnosis - how the SDK rexglue_setup_target runs codegen (SDK file lines only)
+      - name: Diagnosis - the codegen rule in the generated glue (rule lines only, no game code)
         run: |
-          grep -rn -i "codegen\|manifest" sdk-android/lib/cmake/rexglue/ 2>/dev/null | cut -c1-220 | head -80 || true
-          test -f ewj/android_v010/earthworm_jim_hd_manifest.toml && echo "android_v010/earthworm_jim_hd_manifest.toml exists in the checkout" || echo "android_v010/earthworm_jim_hd_manifest.toml does not exist in the checkout"
+          for f in ewj/generated/rexglue.cmake ewj/generated/v010/rexglue.cmake; do
+            if [ -f "$f" ]; then
+              echo "== $f"
+              grep -n -i "add_custom_command\|COMMAND\|DEPENDS\|OUTPUT\|MAIN_DEPENDENCY\|manifest\|codegen\|rexglue_setup_target" "$f" | cut -c1-240 | head -120 || true
+            else
+              echo "== $f does not exist"
+            fi
+          done
 
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
