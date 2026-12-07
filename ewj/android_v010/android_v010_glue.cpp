@@ -128,12 +128,12 @@ JNIEXPORT jboolean JNICALL Java_com_ewj_hd_NativeBridge_probeGpuNative(JNIEnv*, 
 // indirect call, so the return address (ctx.lr at entry, the value the caller set before bctrl) names it. The first 16
 // calls with a small r4 go to bogus-calls.txt in the app folder: return address, r3, r4.
 namespace ewj::android {
-void LogBogusCall(uint32_t lr, uint32_t r3, uint32_t r4) {
+void LogBogusCall(const char* who, uint32_t lr, uint32_t r3, uint32_t r4) {
   const char* folder = std::getenv("REX_APP_FOLDER");
   if (!folder || !*folder) return;
   const std::string path = std::string(folder) + "/bogus-calls.txt";
   if (FILE* f = std::fopen(path.c_str(), "a")) {
-    std::fprintf(f, "return address 0x%08X, r3 0x%08X, r4 0x%08X\n", lr, r3, r4);
+    std::fprintf(f, "%s: return address 0x%08X, r3 0x%08X, r4 0x%08X\n", who, lr, r3, r4);
     std::fclose(f);
   }
 }
@@ -145,9 +145,22 @@ REX_HOOK_RAW(sub_82DA84B0) {
   static int logged = 0;
   if (logged < 16) {
     ++logged;
-    ewj::android::LogBogusCall(static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+    ewj::android::LogBogusCall("82DA84B0", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
   }
   __imp__sub_82DA84B0(ctx, base);
+}
+
+// Diagnostic (EWJ): the caller of the caller. sub_82DA84B0 is reached from sub_82D95EC0 through the thunk sub_827A7E20
+// (a tail jump, so lr stays the return address inside sub_82D95EC0), and sub_82D95EC0 passes r4 through untouched.
+// Its own caller is indirect; the first 16 entries log lr, r3 and r4 here.
+REX_EXTERN(__imp__sub_82D95EC0);
+REX_HOOK_RAW(sub_82D95EC0) {
+  static int logged = 0;
+  if (logged < 16) {
+    ++logged;
+    ewj::android::LogBogusCall("82D95EC0", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+  }
+  __imp__sub_82D95EC0(ctx, base);
 }
 
 #endif  // __ANDROID__
