@@ -297,6 +297,11 @@ jobs:
           restore-keys: |
             ccache-game-
 
+      - name: Diagnosis - how the SDK rexglue_setup_target runs codegen (SDK file lines only)
+        run: |
+          grep -rn -i "codegen\|manifest" sdk-android/lib/cmake/rexglue/ 2>/dev/null | cut -c1-220 | head -80 || true
+          test -f ewj/android_v010/earthworm_jim_hd_manifest.toml && echo "android_v010/earthworm_jim_hd_manifest.toml exists in the checkout" || echo "android_v010/earthworm_jim_hd_manifest.toml does not exist in the checkout"
+
       - name: Build the native library (libmain.so)
         timeout-minutes: 90
         env:
