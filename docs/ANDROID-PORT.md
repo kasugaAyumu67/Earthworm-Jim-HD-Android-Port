@@ -1006,3 +1006,11 @@ de sus primeras 16 llamadas y de las que tienen `r3` pequeño, junto con la pila
 - Para leerlos: instalar el APK, jugar hasta el fallo, volver al lanzador y pulsar «Exportar diagnóstico». Los archivos
   quedan en Descargas. Ojo: el juego borra estos archivos al arrancar de nuevo, así que exportar antes de volver a jugar.
 - Sin compilar: no hay Android SDK ni kotlinc en el entorno. Lo verifica la siguiente build de CI.
+
+## Ejecución de CI del 8 de diciembre (logs_129657924565): botón de diagnóstico
+
+- El `libmain.so` compila (203 MB, con `librexgpu-xenos.so` y `librexruntime.so`). El codegen y el SDK vienen de caché.
+- Falla el APK en `compileReleaseKotlin`: `Unresolved reference 'DiagnosticExport'` en `LauncherActivity.kt`. La causa
+  fue un fallo mío en la sesión: el `DiagnosticExport.kt` no se creó (un `grep` previo falló y el `&&` cortó la orden).
+  Está creado ahora y dentro del zip. El otro error (`show`) era consecuencia de ese mismo símbolo.
+- Para no repetirlo: comprobar en el zip que todos los archivos nuevos están antes de dar un cambio por hecho.
