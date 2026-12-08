@@ -187,6 +187,16 @@ REX_HOOK_RAW(sub_82DA84B0) {
     ++stacks;
     LogGuestStack(ctx, base);
   }
+  // Android compatibility guard (EWJ). With r4 below 0x10000 the function reads 36(r4) = 0xFC and the game spins in a
+  // fault loop (about 100000 faults per run, the screen stays black). Skip that call so the game can run past it;
+  // the skipped calls are counted in bogus-calls.txt. Remove this guard once the real cause is fixed.
+  if (ctx.r4.u32 < 0x10000) {
+    static int skipped = 0;
+    if (skipped++ < 16) {
+      ewj::android::LogBogusCall("82DA84B0 SKIPPED", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+    }
+    return;
+  }
   __imp__sub_82DA84B0(ctx, base);
 }
 
