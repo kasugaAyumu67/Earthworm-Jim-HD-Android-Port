@@ -207,10 +207,16 @@ REX_HOOK_RAW(sub_82D95EC0) {
 // r3 ("this"). The 0xD8 that reaches sub_82DA84B0 is that r3, so the first 16 entries log lr and r3 here.
 REX_EXTERN(__imp__sub_82D96098);
 REX_HOOK_RAW(sub_82D96098) {
+  // The first 16 calls, and every call whose r3 (this) is small: those are the ones that lead to the 0xD8.
   static int logged = 0;
+  static int bogus = 0;
   if (logged < 16) {
     ++logged;
     ewj::android::LogBogusCall("82D96098", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+  } else if (ctx.r3.u32 < 0x10000 && bogus < 16) {
+    ++bogus;
+    ewj::android::LogBogusCall("82D96098 BOGUS", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+    LogGuestStack(ctx, base);
   }
   __imp__sub_82D96098(ctx, base);
 }
