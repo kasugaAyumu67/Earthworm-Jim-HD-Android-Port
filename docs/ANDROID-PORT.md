@@ -963,3 +963,37 @@ que lo contiene (`sub_XXXXXXXX+0xN`). Probada con la llamada desde `main` (`0x82
 Sobre la hipótesis del memexport: esto es un `this` nulo más un desplazamiento (0 + 216), que es lo que dejaría un
 puntero que nunca se inicializó. Encaja con el memexport de vértice omitido, pero también con cualquier otra causa.
 Sin el caller no se puede decidir.
+
+## Análisis de default.xex (8 de diciembre): el camino de 0xD8 no sale de la imagen
+
+Entrada: `defaul3t.xex` (26.726.400 bytes, CRC32 `D6366187`, la versión soportada). Es XEX2 con cifrado AES y compresión
+básica; con la clave de devkit (16 bytes a cero, como en el loader del SDK, `src/system/xex_module.cpp`) la imagen
+descifrada tiene cabecera PE y coincide con el código generado (`sub_82DA84B0` y `sub_82D96098` empiezan por `mflr r12`).
+El descifrado se hizo fuera del repo; la imagen descifrada no se guarda aquí, es material del juego.
+
+Hallazgos del rastreo sobre la imagen completa:
+
+- **Llamadores directos.** `sub_82DA84B0` solo lo llama `sub_82D95EC0` (vía el veneer `sub_827A7E20`). `sub_82D95EC0` solo
+  lo llama `sub_82D96098` (vía el thunk `sub_8274ABF0`). `sub_82D96098` lo llaman `sub_82BEEA48` (`main`) y
+  `sub_82D80FE0`, vía el veneer `sub_8279A6B0`. Los dos pasan `r3 = r1+80` (dirección de pila), así que el `this` que llega
+  a `sub_82D96098` es un puntero de pila, no 0xD8. Ninguno de los tres sitios de llamada vuelve a escribir `r3` después.
+- **Llamadas indirectas.** Ninguna referencia absoluta en datos apunta a `sub_82D96098`, `sub_82D95EC0`, `sub_82DA84B0`,
+  `sub_82D80FE0` ni `sub_82BEEA48`; la única coincidencia es la tabla `.pdata`. Tampoco hay ningún `lis`/`addi` (ni
+  `addis`/`ori`) que construya esas direcciones, salvo los veneers de la primera tabla.
+- **Copia `.embsec`.** Los veneers de la segunda tabla (`0x8375F970`, `0x837BCBA0`, `0x837AF430`, `0x82780940`,
+  `0x837956C0`) no tienen ningún `bl` ni referencia en datos: nunca se llaman.
+- **Rastreo hacia atrás** desde `sub_82DA84B0`: 5 niveles de llamadores, hasta `sub_82BF1D20`, que no tiene llamador en la
+  imagen (entrada del arranque).
+- **Dentro de `sub_82DA84B0`** `r28` solo se escribe al entrar (`mr r28,r4`). El `lwz r11,36(r28)` que falla va justo después
+  de `bl sub_827C2200`, un veneer a `sub_82DA8760`, que no toca `r28`.
+
+Conclusión: en la imagen que tenemos, ningún camino hace que `r4` valga 0xD8 al entrar en `sub_82DA84B0`. Las opciones son:
+
+1. El `r1` de esa ejecución no es el de `main`: haría falta `r1 = 0x88` para que `r1+80 = 0xD8`, lo cual no es plausible.
+2. Los logs de Dec 7 (y el fallo de 0xFC) vienen de un build distinto del `libmain.so` de hoy. Hay que comprobarlo.
+3. Un camino que el rastreo estático no ve: cambio de contexto o `longjmp` que deje `r28` con un valor ajeno.
+
+El 0xD8 que figuraba en la sección anterior era una suposición (que venía de `sub_82D96098`), no un hecho: la imagen no lo
+demuestra. Lo que sí resuelve la duda es el hook de `sub_82D96098` en `android_v010_glue.cpp`, que registra `r3` y el `lr`
+de sus primeras 16 llamadas y de las que tienen `r3` pequeño, junto con la pila. Esos datos están en `bogus-calls.txt`
+(pendientes, ver la sección anterior).
