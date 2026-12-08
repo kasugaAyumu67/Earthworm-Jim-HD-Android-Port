@@ -44,8 +44,9 @@ El workflow `.github/workflows/android.yml`:
 1. **Segunda copia de los helpers de registros (`0x83250E20..`).** v0.10 registra solo la primera. En v0.9 se
    declaraban 18 entradas y se reemplazaban en `abi_helpers.cpp`. Esa lista ya no está en el repo. Hay que
    recuperarla antes de que el codegen llegue a una llamada de cola a esa copia (el log de codegen lo dirá).
-2. **`kernel.license_mask`** (XBLA como juego completo, no prueba). No he encontrado el nombre del cvar en v0.10;
-   verificar en el primer arranque si el juego pide licencia.
+2. **Juego completo (hecho).** El cvar es `license_mask` (categoría Kernel, `src/kernel/xam/xam_content.cpp` de v0.10.0;
+   la lectura es `REXCVAR_GET(license_mask)` en `XamContentGetLicenseMask`). Su valor por defecto es 0, que el juego
+   toma como prueba. `main_android_v010.cpp` lo fuerza a `kEwjLicenseMask = "1"` en cada arranque, sin opción de prueba.
 3. **Primera compilación en CI.** Nada de esto se ha compilado. Las cabeceras de v0.10 se verificaron contra
    el fork de NFSMW; el SDK upstream con los parches de Rayman debería ser equivalente, pero hay que comprobarlo.
 4. **Hooks de escritorio** (`hooks_input`, `achievements`, `cheats`): portar uno a uno cuando el build arranque.

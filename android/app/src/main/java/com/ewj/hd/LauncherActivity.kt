@@ -73,6 +73,13 @@ class LauncherActivity : Activity() {
                 textSize = 22f
                 gravity = Gravity.CENTER
             })
+            // The full game is the only edition: the Trial option is gone (the license is forced in libmain.so).
+            addView(TextView(this@LauncherActivity).apply {
+                text = "Juego completo"
+                setTextColor(Color.LTGRAY)
+                textSize = 13f
+                gravity = Gravity.CENTER
+            })
             addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = m; bottomMargin = m })
             addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,

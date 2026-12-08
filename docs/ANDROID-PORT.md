@@ -1043,3 +1043,17 @@ reemplazan. Cambiarlo invalidaría la caché del codegen (unos 21 minutos).
 
 Qué se espera: menos corrupción de registros en todo el juego, no solo en la asignación de la que venía el 0xD8. Si el
 fallo de 0xFC desaparece, el origen era este; si no, `bogus-calls.txt` sigue siendo el siguiente dato.
+
+## Juego completo en el build y el lanzador (sin opción de prueba)
+
+- **Causa:** el cvar `license_mask` de ReXGlue v0.10 vale 0 por defecto, y el juego lo lee como licencia de prueba
+  (bit 0 = comprado). El port de PC v2.0 ya lo fijaba en `ApplyPortDefaults`, pero el build de Android (v0.10) no
+  compila `ewj/src/settings.cpp`, así que no lo tenía.
+- **Build:** `ewj/android_v010/main_android_v010.cpp` fuerza `license_mask = 1` en `OnPostInitLogging` (`ForceFlag`).
+  Se fuerza y no se pone solo por defecto porque ya no hay ajuste que lo cambie, y un valor guardado en
+  `earthworm_jim_hd.toml` no debe poder devolver la prueba.
+- **Lanzador Kotlin:** no tenía ninguna opción de prueba. Ahora muestra «Juego completo» bajo el título.
+- **Código muerto:** `ewj/src/launcher.cpp` (la fila «Edición: Juego completo / Prueba» de la v0.9) no está en el repo
+  de PC ni lo compila ningún CMake. Se puede borrar sin efecto en el build.
+- **Sin compilar.** La comprobación del cvar y de la lectura se hizo contra el código fuente de v0.10.0. Hay que
+  confirmar en CI y en el dispositivo que el juego no pide la licencia de prueba.

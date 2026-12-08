@@ -14,6 +14,11 @@
 
 #include "generated/v010/default/earthworm_jim_hd_init.h"  // PPCImageConfig, from the v0.10 codegen
 
+// The full game, compiled in. XAM's license mask (kernel.license_mask, xam_content.cpp) has bit 0 set when the game
+// is bought; the SDK's default is 0, which the game reads as the trial. Android has no Trial option any more, so the
+// value is forced on every start rather than defaulted, and a value saved in the settings file cannot undo it.
+constexpr const char* kEwjLicenseMask = "1";
+
 class EarthwormJimHdAndroidApp : public rex::ReXApp {
  public:
   using rex::ReXApp::ReXApp;
@@ -48,12 +53,19 @@ class EarthwormJimHdAndroidApp : public rex::ReXApp {
     SetDefault("present_letterbox", "true");
     SetDefault("video_mode_width", "1280");
     SetDefault("video_mode_height", "720");
+    // Forced, not defaulted: the full game is the only edition (see kEwjLicenseMask).
+    ForceFlag("license_mask", kEwjLicenseMask);
   }
 
  private:
   static void SetDefault(const char* name, const char* value) {
     if (rex::cvar::GetFlagInfo(name) == nullptr) return;     // not registered in this build
     if (rex::cvar::HasNonDefaultValue(name)) return;         // set explicitly: keep it
+    rex::cvar::SetFlagByName(name, value);
+  }
+
+  static void ForceFlag(const char* name, const char* value) {
+    if (rex::cvar::GetFlagInfo(name) == nullptr) return;     // not registered in this build
     rex::cvar::SetFlagByName(name, value);
   }
 };
