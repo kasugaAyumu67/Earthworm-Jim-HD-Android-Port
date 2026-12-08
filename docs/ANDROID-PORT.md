@@ -849,3 +849,38 @@ de datos que solo escribe el memexport de vértices, que en Mali se omite.
 `0009-Android-log-skipped-vertex-memexport-draws.patch` registra los primeros 16 draws omitidos. Pendiente: compilar,
 ejecutar y comprobar si esos avisos aparecen justo antes de los `0xFC`. Si es así, el arreglo de fondo es emular el
 memexport de vértices en un pase de fragment shader (`fragmentStoresAndAtomics` sí está disponible en este Mali).
+
+## Revisión del 8 de diciembre: memexport de vértices en Mali (sin compilar)
+
+Verificado contra un clon limpio de ReXGlue v0.10.0:
+
+- Los 10 parches de `ewj/android_v010/sdk-patches/` aplican en orden con `git am` (el mismo glob que usa el workflow).
+- La hipótesis del parche 0008 se confirma en el código: `IsMemoryExportSupported()`
+  (`include/rex/graphics/pipeline/shader/spirv_translator.h:668`) devuelve falso para vértices sin
+  `vertexPipelineStoresAndAtomics`, así que el traductor descarta el memexport de vértice.
+- El SDK ya tiene la ruta que lo resuelve, pero **no está conectada**:
+  - `Shader::HostVertexShaderType::kMemExportCompute` (`include/rex/graphics/pipeline/shader/shader.h:655`) y su
+    traducción a compute (`spirv_translator.cpp`, alrededor de las líneas 1926-1960, constante
+    `kSystemConstantComputeMemExportVertexCount`, flags `kSysFlag_ComputeMemExport*`).
+  - Nadie asigna `kMemExportCompute`: `primitive_processor.cpp` solo elige `kVertex`, los dominios de tesela y
+    las dos variantes de strip. `IssueDraw` (`src/graphics/vulkan/command_processor.cpp`, alrededor de la línea 3635)
+    no despacha ningún compute para memexport de vértice.
+- Por eso el skip del 0008 es un parche de síntoma: el juego escribe datos por memexport de vértice y Mali no los recibe.
+
+Arreglo de fondo (pendiente de implementar, no compilado):
+
+1. `primitive_processor.cpp`: elegir `kMemExportCompute` cuando la VS escribe memexport y el dispositivo no tiene
+   `vertexPipelineStoresAndAtomics`.
+2. Pipeline cache: crear el módulo compute de la VS (a verificar: que el camino de creación de pipelines de Vulkan
+   acepte esa variante en v0.10).
+3. `IssueDraw`: `vkCmdDispatch` del paso de memexport con `compute_memexport_vertex_count` y la barrera hacia los
+   accesos del host.
+4. El skip del 0008 deja de aplicarse a ese caso; el 0009 queda como diagnóstico.
+
+Textura BC (Mali no expone BC en general): el SDK no depende de `textureCompressionBC`. Si el formato no tiene filtrado
+lineal, carga DXT1 a RGBA8 (`src/graphics/vulkan/texture_cache.cpp`, alrededor de la línea 2466). Cubierto en
+principio para DXT1; DXT2/3 y DXT4/5 usan el mismo patrón, pero no lo he comprobado uno a uno.
+
+Qué falta para confirmar la causa: el log del Poco (`files.zip`) no estaba en el zip. Con el 0009 y el 0010 instalados,
+la prueba es ver «Vertex memexport draw skipped» justo antes de la lectura de guest 0x000000FC. Si aparece, la
+hipótesis queda confirmada y se implementa el arreglo de fondo; si no aparece, la causa está en otro sitio.
