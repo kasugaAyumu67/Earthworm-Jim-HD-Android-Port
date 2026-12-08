@@ -25,6 +25,7 @@ endif()
 set(EWJ_V010_SOURCES
     main_android_v010.cpp
     android_v010_glue.cpp
+    abi_helpers_v010.cpp
     ../src/profile_fix.cpp
 )
 

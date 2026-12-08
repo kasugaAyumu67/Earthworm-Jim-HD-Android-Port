@@ -1019,3 +1019,27 @@ de sus primeras 16 llamadas y de las que tienen `r3` pequeño, junto con la pila
 El contenido del lanzador (estado con el diagnóstico, barra, Importar, Jugar, Exportar) no cabía en horizontal y los
 botones de abajo quedaban fuera de la pantalla. Ahora el `LinearLayout` va dentro de un `ScrollView` con
 `isFillViewport`: sigue centrado si cabe y se desliza si no. Sin compilar.
+
+## Causa de la corrupción de registros: helpers de guardado/restauración en v0.10 (8 de diciembre)
+
+La segunda copia de los helpers de registros (`0x83250E20..0x83250EC0`) tiene 8.168 `bl` y 9.680 `b` que entran en ella.
+El codegen de v0.10 parte el bloque en cada dirección de destino y da a cada trozo su propia función, que ejecuta solo
+su instrucción y retorna. Consecuencias:
+
+- Un `bl 0x83250E54` (guardar r27..r31) solo guarda r27: no guarda r28..r31 ni r12.
+- Un `b 0x83250EA4` (restaurar desde r27) solo restaura r27 y devuelve con el `lr` y `r28..r31` sin restaurar.
+
+Eso explica valores de registro que no corresponden a la llamada (por ejemplo `r30 = 0xD8`, que es la talla de 216 bytes
+que el asignador tenía en `r3` en ese momento) y direcciones de retorno raras en los logs.
+
+Arreglo: `ewj/android_v010/abi_helpers_v010.cpp` define hooks (`REX_HOOK_RAW`) en las 32 entradas usadas (N = 14..29):
+cada uno ejecuta el helper completo desde su entrada, igual que `ewj/src/abi_helpers.cpp` en v0.12. Se añade a
+`EWJ_V010_SOURCES`. Comprobado en host: ida y vuelta de guardar/restaurar con `sub_83250E54`/`sub_83250EA4` y con
+`sub_83250E24`/`sub_83250E74` (los registros y `lr` vuelven con los valores guardados), y el archivo compila con
+`-fsyntax-only` contra las cabeceras de v0.10. No se ha probado en el dispositivo ni con CI.
+
+`overrides_v010.toml` no se cambió: sus entradas de 4 bytes siguen dando nombre a las funciones, y los hooks las
+reemplazan. Cambiarlo invalidaría la caché del codegen (unos 21 minutos).
+
+Qué se espera: menos corrupción de registros en todo el juego, no solo en la asignación de la que venía el 0xD8. Si el
+fallo de 0xFC desaparece, el origen era este; si no, `bogus-calls.txt` sigue siendo el siguiente dato.
