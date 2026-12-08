@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string>
 
@@ -139,6 +140,14 @@ void LogBogusCall(const char* who, uint32_t lr, uint32_t r3, uint32_t r4) {
 }
 }  // namespace ewj::android
 
+// Guest memory read for the diagnostics: big-endian 32-bit load at a guest address. Equal to the generated load for
+// addresses below 0xE0000000, which is the only range the stack walk uses. The generated load macro is not visible here.
+inline uint32_t ReadGuest32(const uint8_t* base, uint32_t addr) {
+  uint32_t v;
+  std::memcpy(&v, base + addr, sizeof(v));
+  return __builtin_bswap32(v);
+}
+
 // Diagnostic (EWJ). Walks the guest stack from the caller of sub_82DA84B0. ReXGlue's prologue stores the return address
 // at (caller sp - 8) and chains the sp at [sp], so each frame gives one return address. Written as one line to
 // bogus-calls.txt: "stack: 0x..., 0x..." (innermost first). Bounds keep the walk inside plausible stack addresses.
@@ -147,9 +156,9 @@ void LogGuestStack(PPCContext& ctx, uint8_t* base) {
   uint32_t sp = ctx.r1.u32;
   for (int i = 0; i < 16; ++i) {
     if (sp < 0x10000u || sp >= 0x80000000u || (sp & 3u)) break;
-    uint32_t next = REX_LOAD_U32(sp);
+    uint32_t next = ReadGuest32(base, sp);
     if (next < 0x10000u || next >= 0x80000000u || next <= sp) break;
-    uint32_t ret = REX_LOAD_U32(next - 8);
+    uint32_t ret = ReadGuest32(base, next - 8);
     char buf[16];
     std::snprintf(buf, sizeof(buf), " 0x%08X", ret);
     line += buf;
