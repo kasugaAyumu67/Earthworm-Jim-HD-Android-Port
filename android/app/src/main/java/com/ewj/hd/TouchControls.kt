@@ -2,12 +2,13 @@ package com.ewj.hd
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import org.json.JSONArray
@@ -18,6 +19,22 @@ fun Context.dp(v: Float): Float = v * resources.displayMetrics.density
 
 enum class Kind { STICK, BUTTON }
 
+/**
+ * Layout of the touch controls, measured from the reference screenshot (layout.jpeg, 1386 x 640 px).
+ * Positions are fractions of the screen width (x) and height (y). Sizes are fractions of the screen
+ * height, so the controls keep their proportions on any phone.
+ */
+object PadLayout {
+    /** Stick ring: 88 px radius in a 640 px tall screen. */
+    const val STICK_RADIUS = 88f / 640f
+    /** A, B, X and Start: 56 px radius. */
+    const val BUTTON_RADIUS = 56f / 640f
+    /** Edit (gear) button: 22 px radius. */
+    const val EDIT_RADIUS = 22f / 640f
+    const val EDIT_X = 1290f / 1386f
+    const val EDIT_Y = 45f / 640f
+}
+
 /** One on-screen control. Positions are fractions of the screen (0..1). */
 class PadControl(
     val id: String,
@@ -27,29 +44,32 @@ class PadControl(
     val mask: Int,
     private val defX: Float,
     private val defY: Float,
+    /** Button picture (res/drawable-nodpi). 0 for the stick, which is drawn with shapes. */
+    val image: Int = 0,
 ) {
+    private val defAlpha = if (kind == Kind.STICK) 0.6f else 0.85f
+
     var cx = defX
     var cy = defY
     var scale = 1f    // 0.5 .. 2.0
-    var alpha = 0.6f  // 0.1 .. 1.0
+    var alpha = defAlpha  // 0.1 .. 1.0
 
     fun reset() {
-        cx = defX; cy = defY; scale = 1f; alpha = 0.6f
+        cx = defX; cy = defY; scale = 1f; alpha = defAlpha
     }
 }
 
 /** Saves the layout in SharedPreferences as JSON. */
 object LayoutStore {
-    private const val KEY = "layout_v1"
+    // v2: the reference layout. Positions saved under the old key (v1) are not read.
+    private const val KEY = "layout_v2"
 
-    // Defaults for the landscape 16:9 game. Only what the game needs:
-    // the left stick, plus the buttons below. Check B and Start in play; remove them if unused.
     fun defaults(): MutableList<PadControl> = mutableListOf(
-        PadControl("stick", "", Kind.STICK, 0, 0.14f, 0.70f),
-        PadControl("a", "A", Kind.BUTTON, 0x1000, 0.88f, 0.70f),
-        PadControl("x", "X", Kind.BUTTON, 0x4000, 0.75f, 0.84f),
-        PadControl("b", "B", Kind.BUTTON, 0x2000, 0.75f, 0.56f),
-        PadControl("start", "START", Kind.BUTTON, 0x0010, 0.50f, 0.10f),
+        PadControl("stick", "Stick", Kind.STICK, 0, 133f / 1386f, 497f / 640f),
+        PadControl("a", "A", Kind.BUTTON, 0x1000, 1293f / 1386f, 488f / 640f, R.drawable.pad_a),
+        PadControl("x", "X", Kind.BUTTON, 0x4000, 1174f / 1386f, 563f / 640f, R.drawable.pad_x),
+        PadControl("b", "B", Kind.BUTTON, 0x2000, 1184f / 1386f, 379f / 640f, R.drawable.pad_b),
+        PadControl("start", "START", Kind.BUTTON, 0x0010, 1294f / 1386f, 227f / 640f, R.drawable.pad_start),
     )
 
     fun load(prefs: SharedPreferences): MutableList<PadControl> {
@@ -88,9 +108,9 @@ object LayoutStore {
 }
 
 /**
- * Full-screen touch layer: an analog left stick, buttons, and an edit mode where each
- * control can be dragged, resized and faded. Pad state goes to the game through [sink]
- * as XInput-style values.
+ * Full-screen touch layer: an analog left stick, the A, B, X and Start buttons, and a gear button
+ * that opens edit mode, where each control can be dragged, resized and faded. Pad state goes to the
+ * game through [sink] as XInput-style values.
  */
 class TouchControls(
     context: Context,
@@ -139,6 +159,9 @@ class TouchControls(
     // Edit-mode input state
     private var dragPointer = -1
 
+    // Pictures of the buttons and the gear, decoded once and scaled when drawn.
+    private val pictures = HashMap<Int, Bitmap>()
+
     // Drawing
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -148,14 +171,11 @@ class TouchControls(
     private val dash = Paint(stroke).apply {
         pathEffect = DashPathEffect(floatArrayOf(10 * dp, 8 * dp), 0f)
     }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT_BOLD
-    }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val gear = RectF()
 
-    private fun stickRadius(c: PadControl) = 64 * dp * c.scale
-    private fun buttonRadius(c: PadControl) = 32 * dp * c.scale
+    private fun stickRadius(c: PadControl) = PadLayout.STICK_RADIUS * height * c.scale
+    private fun buttonRadius(c: PadControl) = PadLayout.BUTTON_RADIUS * height * c.scale
     private fun radius(c: PadControl) = if (c.kind == Kind.STICK) stickRadius(c) else buttonRadius(c)
     private fun cxPx(c: PadControl) = c.cx * width
     private fun cyPx(c: PadControl) = c.cy * height
@@ -163,14 +183,25 @@ class TouchControls(
     private fun hit(c: PadControl, x: Float, y: Float, slop: Float = 1f) =
         hypot(x - cxPx(c), y - cyPx(c)) <= radius(c) * slop
 
+    private fun editRadius() = PadLayout.EDIT_RADIUS * height
+
+    private fun updateGear() {
+        val cx = PadLayout.EDIT_X * width
+        val cy = PadLayout.EDIT_Y * height
+        val r = editRadius()
+        gear.set(cx - r, cy - r, cx + r, cy + r)
+    }
+
+    /** The picture of a button, decoded once (the sources are 450 to 526 px; drawing scales them). */
+    private fun picture(res: Int): Bitmap = pictures.getOrPut(res) { BitmapFactory.decodeResource(resources, res) }
+
     override fun onDraw(canvas: Canvas) {
-        gear.set(width - 104 * dp, 8 * dp, width - 8 * dp, 44 * dp)
+        updateGear()
         fill.style = Paint.Style.FILL
-        fill.color = Color.argb(120, 0, 0, 0)
-        canvas.drawRoundRect(gear, 18 * dp, 18 * dp, fill)
-        label.color = Color.WHITE
-        label.textSize = 14 * dp
-        canvas.drawText(if (editing) "Listo" else "Editar", gear.centerX(), gear.centerY() + 5 * dp, label)
+        fill.color = Color.argb(if (editing) 160 else 90, 0, 0, 0)
+        canvas.drawCircle(gear.centerX(), gear.centerY(), editRadius(), fill)
+        paint.alpha = if (editing) 255 else 200
+        canvas.drawBitmap(picture(R.drawable.pad_edit), null, gear, paint)
 
         for (c in controls) drawControl(canvas, c)
     }
@@ -185,23 +216,26 @@ class TouchControls(
 
         if (c.kind == Kind.STICK) {
             val active = stickPointer != -1
-            fill.color = Color.argb(a / 4, 255, 255, 255)
+            fill.color = Color.argb(a / 2, 0, 0, 0)
             canvas.drawCircle(x, y, r, fill)
-            stroke.color = Color.argb(a, 255, 255, 255)
+            stroke.color = Color.argb(a / 2, 255, 255, 255)
             canvas.drawCircle(x, y, r, stroke)
             val kx = x + if (active) stickDx * r * 0.6f else 0f
             val ky = y + if (active) stickDy * r * 0.6f else 0f
-            fill.color = Color.argb(a, 255, 255, 255)
+            fill.color = Color.argb(a / 2, 255, 255, 255)
             canvas.drawCircle(kx, ky, r * 0.42f, fill)
         } else {
             val pressed = buttonPointers.containsValue(c)
-            fill.color = Color.argb(if (pressed) a else a / 4, 255, 255, 255)
-            canvas.drawCircle(x, y, r, fill)
-            stroke.color = Color.argb(a, 255, 255, 255)
-            canvas.drawCircle(x, y, r, stroke)
-            label.color = if (pressed) Color.BLACK else Color.WHITE
-            label.textSize = r * if (c.label.length > 2) 0.34f else 0.5f
-            canvas.drawText(c.label, x, y + label.textSize * 0.36f, label)
+            // The pictures have no pressed state: a pressed button is drawn fully opaque and a little smaller.
+            val k = if (pressed) 0.94f else 1f
+            if (c.image != 0) {
+                paint.alpha = if (pressed) 255 else a
+                val half = r * k
+                canvas.drawBitmap(picture(c.image), null, RectF(x - half, y - half, x + half, y + half), paint)
+            } else {
+                fill.color = Color.argb(a, 255, 255, 255)
+                canvas.drawCircle(x, y, r * k, fill)
+            }
         }
 
         if (editing) {
