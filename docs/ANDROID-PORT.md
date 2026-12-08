@@ -1014,3 +1014,8 @@ de sus primeras 16 llamadas y de las que tienen `r3` pequeño, junto con la pila
   fue un fallo mío en la sesión: el `DiagnosticExport.kt` no se creó (un `grep` previo falló y el `&&` cortó la orden).
   Está creado ahora y dentro del zip. El otro error (`show`) era consecuencia de ese mismo símbolo.
 - Para no repetirlo: comprobar en el zip que todos los archivos nuevos están antes de dar un cambio por hecho.
+
+## Lanzador sin scroll (8 de diciembre)
+El contenido del lanzador (estado con el diagnóstico, barra, Importar, Jugar, Exportar) no cabía en horizontal y los
+botones de abajo quedaban fuera de la pantalla. Ahora el `LinearLayout` va dentro de un `ScrollView` con
+`isFillViewport`: sigue centrado si cabe y se desliza si no. Sin compilar.

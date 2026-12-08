@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -83,7 +84,11 @@ class LauncherActivity : Activity() {
             addView(exportButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = m / 2 })
         }
-        setContentView(root)
+        // The buttons can fall below the screen in landscape with the diagnostics text: scroll instead of cutting them.
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        })
         refresh()
         CrashLog.lastSummary(this)?.let { status.text = "$it\n\n${status.text}" }
     }
