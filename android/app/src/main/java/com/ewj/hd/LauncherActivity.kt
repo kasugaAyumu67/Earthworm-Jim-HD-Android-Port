@@ -25,6 +25,7 @@ class LauncherActivity : Activity() {
     private lateinit var bar: ProgressBar
     private lateinit var importButton: Button
     private lateinit var playButton: Button
+    private lateinit var exportButton: Button
     private var working = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +55,12 @@ class LauncherActivity : Activity() {
             }
         }
 
+        exportButton = Button(this).apply {
+            text = "Exportar diagnóstico"
+            isAllCaps = false
+            setOnClickListener { Toast.makeText(this@LauncherActivity, DiagnosticExport.export(this@LauncherActivity), Toast.LENGTH_LONG).show(); refresh() }
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -72,6 +79,8 @@ class LauncherActivity : Activity() {
             addView(importButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = m })
             addView(playButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = m / 2 })
+            addView(exportButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = m / 2 })
         }
         setContentView(root)
@@ -92,6 +101,7 @@ class LauncherActivity : Activity() {
             status.text = (if (fault.isFile) "$base\n\n${fault.readText().trim()}" else base) + extra
         }
         playButton.isEnabled = ready && !working
+        exportButton.isEnabled = !working && DiagnosticExport.available(this).isNotEmpty()
         importButton.isEnabled = !working
     }
 

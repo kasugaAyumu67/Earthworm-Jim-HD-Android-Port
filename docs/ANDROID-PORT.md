@@ -997,3 +997,12 @@ El 0xD8 que figuraba en la sección anterior era una suposición (que venía de 
 demuestra. Lo que sí resuelve la duda es el hook de `sub_82D96098` en `android_v010_glue.cpp`, que registra `r3` y el `lr`
 de sus primeras 16 llamadas y de las que tienen `r3` pequeño, junto con la pila. Esos datos están en `bogus-calls.txt`
 (pendientes, ver la sección anterior).
+
+## Botón «Exportar diagnóstico» en el lanzador (8 de diciembre, sin compilar)
+
+- `DiagnosticExport.kt` copia `last-fault.txt` y `bogus-calls.txt` de `files/ewj/` a `Descargas/EWJ-diagnostics/`
+  con `MediaStore.Downloads` (sin permisos desde API 29, que es el `minSdk`). No añade dependencias ni toca el manifiesto.
+- El botón está en `LauncherActivity`: se activa solo cuando hay algún archivo de diagnóstico y muestra el resultado en un Toast.
+- Para leerlos: instalar el APK, jugar hasta el fallo, volver al lanzador y pulsar «Exportar diagnóstico». Los archivos
+  quedan en Descargas. Ojo: el juego borra estos archivos al arrancar de nuevo, así que exportar antes de volver a jugar.
+- Sin compilar: no hay Android SDK ni kotlinc en el entorno. Lo verifica la siguiente build de CI.
