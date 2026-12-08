@@ -884,3 +884,82 @@ principio para DXT1; DXT2/3 y DXT4/5 usan el mismo patrón, pero no lo he compro
 Qué falta para confirmar la causa: el log del Poco (`files.zip`) no estaba en el zip. Con el 0009 y el 0010 instalados,
 la prueba es ver «Vertex memexport draw skipped» justo antes de la lectura de guest 0x000000FC. Si aparece, la
 hipótesis queda confirmada y se implementa el arreglo de fondo; si no aparece, la causa está en otro sitio.
+
+## Análisis de los logs del Poco (files.zip, 8 de diciembre)
+
+Contenido: `rayman.18.log`, `rayman.19.log`, `rayman.20.log`, unos 5 MB cada uno, solo de la cola de la sesión. El nombre
+`rayman.N.log` es el valor por defecto del SDK en Android (`src/ui/windowed_app_main_sdl.cpp`), no indica otro juego.
+
+Lo que muestran:
+
+- Un solo hilo (`t24586`, `thread 0xF8000028`) repite «Unhandled guest access violation: read of guest 0x000000FC»
+  unas 101.000 veces. En el mismo hilo, el log de `core` apunta siempre al mismo punto: `__imp__sub_82DA84B0+0x180`.
+- El contador de fallos llega a #873000 al final de los archivos (17:42:42). El ritmo es de unos 13.500 fallos por
+  segundo, sin progreso visible: el hilo se queda girando en la misma instrucción. El fallo no se resuelve, así que la
+  instrucción se vuelve a ejecutar y vuelve a fallar.
+- **El principio de la sesión no está en el zip.** El primer fallo de estos archivos ya es el #773000. Los fallos anteriores
+  están en otros archivos rotados. Las líneas de «Vertex memexport draw skipped» (0009) y las de arranque (0008) no aparecen
+  aquí, pero tampoco se esperan en la cola, así que no sirven para descartar la hipótesis del memexport.
+
+Por qué se perdió el inicio: `src/system/xmemory.cpp` escribía una línea de error por cada fallo sin límite. El
+`mmio_handler` ya limitaba su línea a una de cada 1000, pero esta no. Esa avalancha rota los archivos de log.
+
+Cambio en esta revisión: **parche 0011** (`sdk-patches/0011-Android-rate-limit-unhandled-guest-access-violation-log.patch`).
+Solo en Android: las 64 primeras líneas y después una cada 4096, con el contador `(#N)`. Verificado: la serie completa
+de 11 parches aplica con `git am` sobre v0.10.0, y `xmemory.cpp` compila con `-fsyntax-only` tanto en host como con
+`REX_PLATFORM_ANDROID=1` (fmt, spdlog y simde a las revisiones fijadas por el SDK). Cambiar `sdk-patches/**` invalida la
+caché del SDK, así que la siguiente ejecución recompila el SDK (unos 5 minutos).
+
+Pendiente, en este orden:
+
+1. Los logs completos de esa sesión: todos los `rayman.*.log`, sobre todo el que contiene el primer «Unhandled» y cualquier
+   línea `[warn]` anterior (ahí estarían las de 0008 y 0009).
+2. `last-fault.txt` de la carpeta de la app (lo escribe el 0010 en `REX_APP_FOLDER`), que da el nombre y el desplazamiento.
+3. Con el log que no se pierda: si las primeras líneas dicen «Vertex memexport draw skipped» justo antes del primer fallo,
+   el memexport de vértice es la causa y se implementa el camino de compute (`kMemExportCompute`) descrito arriba. Si no,
+   hay que identificar qué escribe la estructura de la que se lee 0xFC en `sub_82DA84B0`.
+
+Mejora pendiente (no hecha): que un fallo no resuelto pare el juego con un mensaje claro, en vez de reintentar sin fin.
+Con eso el juego no se quedaría girando en silencio.
+
+## Análisis del binario sin stripear y del código generado (8 de diciembre)
+
+Entradas: `libmain.so` (arm64, con símbolos, build del 8 de diciembre, 00:19) y `ewj-generated-v010.zip`
+(codegen v0.10 de ese mismo build). Comprobado que el código generado y el binario corresponden.
+
+**Instrucción que falla.** En el binario, `__imp__sub_82DA84B0+0x180` es `ldr w10, [x20, w10, uxtw]`, con la dirección
+`[x19+0xe0] + 0x24`. El registro en `[x19+0xe0]` es `r28` (`PPCContext`, offset 0xE0 = 224 = 32 + 8·24, r28), y en el
+código generado es `lwz r11,36(r28)`, que está justo después del prólogo. Como `membase` es 0x1_00000000, el fallo en
+host `0x1_000000FC` significa `r28 = 0xD8` (216). Es decir: la función recibe `this` = 0xD8.
+
+**De dónde sale 0xD8.** `sub_82DA84B0` recibe ese `r4` de `sub_82D95EC0`, que lo pasa sin tocarlo al veneer
+`sub_827A7E20` (único `bl` a ese veneer). `sub_82D95EC0` lo recibe de `sub_82D96098` (`mr r4,r30`, donde `r30` es el
+`r3` de entrada). `sub_82D96098` reserva 216 bytes (`li r3,216`; la reserva devuelve 0 → no se llama al constructor) y
+después llama a `sub_8274ABF0` (thunk a `sub_82D95EC0`). Así que el `this` de `sub_82D96098` vale 0xD8 en el caso que falla.
+
+**Quién llama a `sub_82D96098`.** Los dos únicos `bl` directos al veneer `sub_8279A6B0` son `main` (`sub_82BEEA48+0xA4`)
+y `sub_82D80FE0`. Los dos pasan `r3 = r1+80`, una dirección de pila, no 0xD8. Por tanto la llamada que falla es
+**indirecta** (puntero a función o tabla de vtable) y no se puede seguir solo con el código generado: el sitio está en
+datos del XEX, que no tenemos. El veneer de la copia `.embsec` (`sub_837AF430`) tampoco tiene `bl` en el código generado.
+
+**Lo que ya hay en el build.** `ewj/android_v010/android_v010_glue.cpp` ya tiene hooks de diagnóstico para esta cadena:
+- `sub_82DA84B0`: registra las 16 primeras llamadas (lr, r3, r4) y la pila cuando `r4 < 0x10000`, y **salta la llamada**
+  si `r4 < 0x10000` (guard de compatibilidad, para que el juego no gire; debe quitarse al corregir la causa). Eso deja el
+  objeto a medio construir, así que puede aparecer otro fallo más adelante.
+- `sub_82D95EC0`: registra las 16 primeras llamadas.
+- `sub_82D96098`: registra las 16 primeras y cada llamada con `r3 < 0x10000` (con pila).
+Todo va a `bogus-calls.txt` en `REX_APP_FOLDER`, que no llegó en esta subida.
+
+**Herramienta.** `tools/ci/guest_lr_lookup.py <directorio generado> <direcciones...>` convierte cada `lr` en la función guest
+que lo contiene (`sub_XXXXXXXX+0xN`). Probada con la llamada desde `main` (`0x82BEEAEC` → `sub_82BEEA48+0xA4`).
+
+**Lo que falta para cerrar la causa, en orden:**
+
+1. `bogus-calls.txt` del teléfono. Su campo `lr` es la dirección de retorno de quien llama a `sub_82D96098`. Con la
+   herramienta se obtiene la función, y se repite con su caller hasta llegar a la estructura cuyo `this` vale 0xD8.
+2. Las líneas `stack: ...` de ese archivo, que dan la cadena completa de retornos.
+3. `last-fault.txt`, para confirmar que el fallo sigue siendo `sub_82DA84B0+0x180` con el build nuevo.
+
+Sobre la hipótesis del memexport: esto es un `this` nulo más un desplazamiento (0 + 216), que es lo que dejaría un
+puntero que nunca se inicializó. Encaja con el memexport de vértice omitido, pero también con cualquier otra causa.
+Sin el caller no se puede decidir.
