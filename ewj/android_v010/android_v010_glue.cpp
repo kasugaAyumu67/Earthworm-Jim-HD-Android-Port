@@ -139,6 +139,31 @@ void LogBogusCall(const char* who, uint32_t lr, uint32_t r3, uint32_t r4) {
 }
 }  // namespace ewj::android
 
+// Diagnostic (EWJ). Walks the guest stack from the caller of sub_82DA84B0. ReXGlue's prologue stores the return address
+// at (caller sp - 8) and chains the sp at [sp], so each frame gives one return address. Written as one line to
+// bogus-calls.txt: "stack: 0x..., 0x..." (innermost first). Bounds keep the walk inside plausible stack addresses.
+void LogGuestStack(PPCContext& ctx, uint8_t* base) {
+  std::string line = "stack:";
+  uint32_t sp = ctx.r1.u32;
+  for (int i = 0; i < 16; ++i) {
+    if (sp < 0x10000u || sp >= 0x80000000u || (sp & 3u)) break;
+    uint32_t next = REX_LOAD_U32(sp);
+    if (next < 0x10000u || next >= 0x80000000u || next <= sp) break;
+    uint32_t ret = REX_LOAD_U32(next - 8);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), " 0x%08X", ret);
+    line += buf;
+    sp = next;
+  }
+  const char* folder = std::getenv("REX_APP_FOLDER");
+  if (!folder || !*folder) return;
+  const std::string path = std::string(folder) + "/bogus-calls.txt";
+  if (FILE* f = std::fopen(path.c_str(), "a")) {
+    std::fprintf(f, "%s\n", line.c_str());
+    std::fclose(f);
+  }
+}
+
 REX_EXTERN(__imp__sub_82DA84B0);
 REX_HOOK_RAW(sub_82DA84B0) {
   // The first 16 calls, whatever r4 is: if this file never appears, the hook is not reached at all.
@@ -146,6 +171,12 @@ REX_HOOK_RAW(sub_82DA84B0) {
   if (logged < 16) {
     ++logged;
     ewj::android::LogBogusCall("82DA84B0", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+
+  }
+  static int stacks = 0;
+  if (ctx.r4.u32 < 0x10000 && stacks < 4) {
+    ++stacks;
+    LogGuestStack(ctx, base);
   }
   __imp__sub_82DA84B0(ctx, base);
 }
@@ -161,6 +192,18 @@ REX_HOOK_RAW(sub_82D95EC0) {
     ewj::android::LogBogusCall("82D95EC0", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
   }
   __imp__sub_82D95EC0(ctx, base);
+}
+
+// Diagnostic (EWJ): sub_82D96098 allocates 216 bytes, then calls sub_8274ABF0 (a thunk to sub_82D95EC0) with r4 = its own
+// r3 ("this"). The 0xD8 that reaches sub_82DA84B0 is that r3, so the first 16 entries log lr and r3 here.
+REX_EXTERN(__imp__sub_82D96098);
+REX_HOOK_RAW(sub_82D96098) {
+  static int logged = 0;
+  if (logged < 16) {
+    ++logged;
+    ewj::android::LogBogusCall("82D96098", static_cast<uint32_t>(ctx.lr), ctx.r3.u32, ctx.r4.u32);
+  }
+  __imp__sub_82D96098(ctx, base);
 }
 
 #endif  // __ANDROID__
